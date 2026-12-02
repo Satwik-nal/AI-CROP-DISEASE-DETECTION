@@ -250,8 +250,7 @@ export default function App() {
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
-        userApiKey={userApiKey}
-        onSaveApiKey={handleSaveApiKey}
+        hasApiKey={userApiKey.length > 15}
         t={t}
       />
 

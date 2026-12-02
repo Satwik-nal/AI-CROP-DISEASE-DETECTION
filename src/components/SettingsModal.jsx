@@ -1,34 +1,25 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { 
   X, 
-  Key, 
+  Lock, 
   Cpu, 
   ShieldCheck, 
-  ExternalLink, 
   Sliders, 
-  Save, 
-  Info,
-  Sparkles
+  Save
 } from 'lucide-react';
 
 export default function SettingsModal({ 
   isOpen, 
   onClose, 
-  userApiKey, 
-  onSaveApiKey, 
+  hasApiKey, 
   t 
 }) {
-  const [keyInput, setKeyInput] = useState(userApiKey || '');
   const [threshold, setThreshold] = useState(85);
-
-  useEffect(() => {
-    setKeyInput(userApiKey || '');
-  }, [userApiKey, isOpen]);
 
   if (!isOpen) return null;
 
   const handleSave = () => {
-    onSaveApiKey(keyInput.trim());
+    localStorage.setItem('agrivision_confidence_threshold', String(threshold));
     onClose();
   };
 
@@ -44,7 +35,7 @@ export default function SettingsModal({
             </div>
             <div>
               <h3 className="font-bold text-base sm:text-lg">{t.settingsTitle}</h3>
-              <p className="text-xs text-emerald-200">Vision Model Configuration & Keys</p>
+              <p className="text-xs text-emerald-200">Vision Model Configuration</p>
             </div>
           </div>
           <button 
@@ -58,35 +49,22 @@ export default function SettingsModal({
         {/* Modal Body */}
         <div className="p-6 space-y-6">
           
-          {/* Gemini API Key Section */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center">
-                <Key className="w-3.5 h-3.5 mr-1.5 text-emerald-600" />
-                {t.geminiKeyLabel}
-              </label>
-              <a
-                href="https://aistudio.google.com/app/apikey"
-                target="_blank"
-                rel="noreferrer"
-                className="text-xs text-emerald-600 hover:text-emerald-700 font-semibold inline-flex items-center space-x-1"
-              >
-                <span>Get Free Key</span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
+          {/* Protected API Status (Key Hidden) */}
+          <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 flex items-start space-x-3">
+            <div className="p-2 rounded-xl bg-emerald-100 text-emerald-700 flex-shrink-0">
+              <Lock className="w-4 h-4" />
             </div>
-
-            <input
-              type="password"
-              value={keyInput}
-              onChange={(e) => setKeyInput(e.target.value)}
-              placeholder={t.geminiKeyPlaceholder}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-800 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-all"
-            />
-            
-            <p className="text-xs text-slate-500 leading-relaxed">
-              * Stored securely in your browser's local memory (or loaded from `.env.local`). When provided, allows diagnosing ANY custom fruit, vegetable, or crop photo via Gemini 3.5 Flash Vision. If blank, our Colab MobileNetV2 &amp; local database engine operates seamlessly.
-            </p>
+            <div>
+              <div className="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center space-x-1.5">
+                <span>AI Credentials Protected</span>
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+              </div>
+              <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                {hasApiKey
+                  ? 'Live Multimodal Vision API is connected and hidden from client UI.'
+                  : 'Running offline Colab MobileNetV2 + Extended Agricultural Knowledge Base.'}
+              </p>
+            </div>
           </div>
 
           {/* Inference Mode Indicator */}
@@ -94,15 +72,15 @@ export default function SettingsModal({
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-700">Active Inference Engine:</span>
               <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
-                keyInput.length > 15
+                hasApiKey
                   ? 'bg-indigo-100 text-indigo-700'
                   : 'bg-emerald-100 text-emerald-700'
               }`}>
-                {keyInput.length > 15 ? 'Gemini 3.5 Flash Multimodal' : 'Colab + Hybrid Engine'}
+                {hasApiKey ? 'Gemini 3.5 Flash Multimodal' : 'Colab + Hybrid Engine'}
               </span>
             </div>
             <p className="text-xs text-slate-500">
-              {keyInput.length > 15
+              {hasApiKey
                 ? 'Cloud-accelerated computer vision diagnosing arbitrary real-world leaves with full taxonomy.'
                 : 'Offline-ready agricultural classifier with instant disease-pathogen matching and treatment plans.'}
             </p>

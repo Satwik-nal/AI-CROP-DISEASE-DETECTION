@@ -17,6 +17,7 @@ import {
   Award
 } from 'lucide-react';
 import { AGRO_AGENCIES } from '../data/agroAgenciesData';
+import { fetchAgenciesFromBackend, savePrescriptionToBackend } from '../services/apiClient';
 import PrescriptionSlipModal from './PrescriptionSlipModal';
 
 export default function AgroAgenciesMap({ diagnosis, t }) {
@@ -33,6 +34,17 @@ export default function AgroAgenciesMap({ diagnosis, t }) {
   const markersRef = useRef([]);
 
   const recommendedMedicine = diagnosis?.dosages?.recommendedChemical || diagnosis?.chemicalTreatment?.[0] || 'Mancozeb 75% WP';
+
+  useEffect(() => {
+    fetchAgenciesFromBackend(recommendedMedicine)
+      .then((res) => {
+        if (Array.isArray(res?.agencies) && res.agencies.length > 0) {
+          setAgencies(res.agencies);
+          setSelectedAgency((prev) => res.agencies.find(a => a.id === prev?.id) || res.agencies[0]);
+        }
+      })
+      .catch(() => {});
+  }, [recommendedMedicine]);
 
   // Check which stores stock the recommended medicine
   const enrichedAgencies = agencies.map(agency => {
@@ -185,6 +197,21 @@ export default function AgroAgenciesMap({ diagnosis, t }) {
   const openPrescriptionForAgency = (agency) => {
     setSelectedAgency(agency);
     setIsPrescriptionModalOpen(true);
+    if (diagnosis) {
+      const dosePerLiter = diagnosis?.dosages?.chemicalGramsPerLiter || 2.0;
+      const sprayerVol = diagnosis?.dosages?.sprayerVolumeLiters || 15;
+      savePrescriptionToBackend({
+        agencyId: agency?.id,
+        agencyName: agency?.name,
+        crop: diagnosis.crop,
+        diseaseName: diagnosis.diseaseName,
+        recommendedChemical: recommendedMedicine,
+        dosagePerLiter: dosePerLiter,
+        sprayerVolumeLiters: sprayerVol,
+        totalGrams: Number((dosePerLiter * sprayerVol).toFixed(1)),
+        safetyIntervalDays: diagnosis?.dosages?.safetyIntervalDays ?? 7
+      }).catch(() => {});
+    }
   };
 
   return (

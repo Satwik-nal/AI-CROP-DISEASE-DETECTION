@@ -3,6 +3,12 @@ import confetti from 'canvas-confetti';
 import { TRANSLATIONS } from './data/translations';
 import { CROP_DISEASES, generateDynamicCropProfile } from './data/cropDiseases';
 import { diagnoseCropLeaf } from './services/geminiService';
+import {
+  fetchBackendHealth,
+  fetchScanHistory,
+  saveScanToBackend,
+  clearBackendHistory
+} from './services/apiClient';
 
 // Components
 import Navbar from './components/Navbar';
@@ -18,9 +24,7 @@ import SettingsModal from './components/SettingsModal';
 
 export default function App() {
   const [currentLang, setCurrentLang] = useState('en');
-  const [userApiKey, setUserApiKey] = useState(
-    () => localStorage.getItem('agrivision_gemini_api_key') || import.meta.env.VITE_GEMINI_API_KEY || ''
-  );
+  const [hasApiKey, setHasApiKey] = useState(false);
   const [currentDiagnosis, setCurrentDiagnosis] = useState(
     () => CROP_DISEASES.find(d => d.id === 'tomato-late-blight') || CROP_DISEASES[0]
   ); // Start with rich initial diagnosis (Tomato Late Blight)
@@ -39,15 +43,31 @@ export default function App() {
 
   const t = TRANSLATIONS[currentLang] || TRANSLATIONS.en;
 
-  // Ensure initial page load starts at the top/first screen
+  // Ensure initial page load starts at the top/first screen + sync status & history from backend DBMS
   useEffect(() => {
     if ('scrollRestoration' in window.history) {
       window.history.scrollRestoration = 'manual';
     }
     window.scrollTo({ top: 0, behavior: 'instant' });
+
+    fetchBackendHealth()
+      .then((health) => {
+        if (health && typeof health.geminiConfigured === 'boolean') {
+          setHasApiKey(health.geminiConfigured);
+        }
+      })
+      .catch(() => {});
+
+    fetchScanHistory(20)
+      .then((data) => {
+        if (Array.isArray(data?.records) && data.records.length > 0) {
+          setHistory(data.records);
+        }
+      })
+      .catch(() => {});
   }, []);
 
-  // Save history to localStorage
+  // Save history to localStorage fallback
   useEffect(() => {
     try {
       localStorage.setItem('agrivision_scan_history', JSON.stringify(history));
@@ -56,23 +76,11 @@ export default function App() {
     }
   }, [history]);
 
-  // Handle Save API key
-  const handleSaveApiKey = (newKey) => {
-    const trimmed = (newKey || '').trim();
-    if (trimmed) {
-      setUserApiKey(trimmed);
-      localStorage.setItem('agrivision_gemini_api_key', trimmed);
-    } else {
-      localStorage.removeItem('agrivision_gemini_api_key');
-      setUserApiKey(import.meta.env.VITE_GEMINI_API_KEY || '');
-    }
-  };
-
   // Perform Analysis
   const handleAnalyze = async (imageSrc, presetId = null, metadata = {}) => {
     setIsAnalyzing(true);
     try {
-      const result = await diagnoseCropLeaf(imageSrc, userApiKey, presetId, metadata);
+      const result = await diagnoseCropLeaf(imageSrc, null, presetId, metadata);
       setCurrentDiagnosis(result);
 
       // Trigger celebration if plant is healthy!
@@ -84,12 +92,13 @@ export default function App() {
         });
       }
 
-      // Add to audit history
+      // Add to audit history & persist to backend DBMS
       const newRecord = {
         ...result,
         timestamp: Date.now()
       };
       setHistory(prev => [newRecord, ...prev.slice(0, 19)]); // keep last 20 scans
+      saveScanToBackend(newRecord).catch(() => {});
 
       // Smooth scroll down to diagnosis result
       setTimeout(() => {
@@ -125,6 +134,7 @@ export default function App() {
     if (window.confirm('Clear all historical crop scans from this device?')) {
       setHistory([]);
       localStorage.removeItem('agrivision_scan_history');
+      clearBackendHistory().catch(() => {});
     }
   };
 
@@ -171,7 +181,7 @@ export default function App() {
         onOpenSettings={() => setIsSettingsOpen(true)}
         activeSection={activeSection}
         setActiveSection={setActiveSection}
-        hasApiKey={userApiKey.length > 15}
+        hasApiKey={hasApiKey}
       />
 
       {/* Hero Header */}
@@ -232,7 +242,6 @@ export default function App() {
         <AgronomistChat
           currentDiagnosis={currentDiagnosis}
           t={t}
-          userApiKey={userApiKey}
           currentLang={currentLang}
         />
 
@@ -250,7 +259,7 @@ export default function App() {
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
-        hasApiKey={userApiKey.length > 15}
+        hasApiKey={hasApiKey}
         t={t}
       />
 

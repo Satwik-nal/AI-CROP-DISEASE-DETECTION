@@ -1,5 +1,6 @@
-// Service for Colab-Trained PlantVillage MobileNetV2 (TensorFlow.js), Gemini AI Vision, and Leaf Feature Extractor
+// Service for Backend Gemini Proxy, Colab-Trained PlantVillage MobileNetV2 (TensorFlow.js), and Leaf Feature Extractor
 import { CROP_DISEASES, COLAB_CLASS_NAMES, generateDynamicCropProfile } from '../data/cropDiseases';
+import { diagnoseViaBackend, chatViaBackend } from './apiClient';
 
 /**
  * Convert file/blob to base64 data URL
@@ -277,72 +278,12 @@ export function identifyCropFromText(text) {
 }
 
 /**
- * Convert image source (data URL or remote URL) into Gemini inline_data { mimeType, data }
- */
-async function imageToInlineData(imageSrc) {
-  if (imageSrc.startsWith('data:')) {
-    const match = imageSrc.match(/^data:([^;]+);base64,(.+)$/);
-    if (match) {
-      return { mimeType: match[1] || 'image/jpeg', data: match[2] };
-    }
-  }
-  const res = await fetch(imageSrc);
-  const blob = await res.blob();
-  const dataUrl = await new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = reject;
-    reader.readAsDataURL(blob);
-  });
-  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
-  return {
-    mimeType: match?.[1] || blob.type || 'image/jpeg',
-    data: match?.[2] || ''
-  };
-}
-
-/**
- * Call Google Gemini API with automatic fallback across verified active models
- */
-async function callGeminiEndpoint(apiKey, body) {
-  const models = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'];
-  let lastError = null;
-
-  for (const model of models) {
-    try {
-      const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body)
-        }
-      );
-      if (response.ok) {
-        const data = await response.json();
-        const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (text) return { text, model };
-      } else {
-        const errText = await response.text();
-        lastError = `${model} (${response.status}): ${errText}`;
-        console.warn('Gemini API response not ok:', lastError);
-      }
-    } catch (err) {
-      lastError = err.message;
-      console.warn(`Gemini ${model} request error:`, err);
-    }
-  }
-  throw new Error(lastError || 'All Gemini models failed');
-}
-
-/**
  * Primary Pathology Diagnosis Pipeline
- * Priority: Preset -> Gemini Vision Live (when API key available) -> Colab 38-Class Keras MobileNetV2 -> Color Morphology Fallback
+ * Priority: Preset -> Backend Gemini Vision Proxy (API key kept on server) -> Colab 38-Class Keras MobileNetV2 -> Color Morphology Fallback
  */
-export async function diagnoseCropLeaf(base64Image, userApiKey = null, presetId = null, metadata = {}) {
+export async function diagnoseCropLeaf(base64Image, _unusedApiKey = null, presetId = null, metadata = {}) {
   const { fileName = '', selectedCrop = 'auto' } = metadata;
   const lowerFileName = (fileName || '').toLowerCase();
-  const effectiveApiKey = (userApiKey || import.meta.env?.VITE_GEMINI_API_KEY || '').trim();
 
   // 0. Explicit sample preset selection
   if (presetId) {
@@ -357,77 +298,19 @@ export async function diagnoseCropLeaf(base64Image, userApiKey = null, presetId 
     }
   }
 
-  // 1. Live Gemini Vision API (identifies ANY fruit, vegetable, crop, leaf, or disease without dataset limits)
-  if (effectiveApiKey.length > 15) {
-    try {
-      const { mimeType, data: cleanBase64 } = await imageToInlineData(base64Image);
-      const cropHintLine = selectedCrop && selectedCrop !== 'auto'
-        ? `User optional crop hint: "${selectedCrop}" (verify visually and correct if the photo clearly shows a different plant/fruit/vegetable).`
-        : 'Identify the exact crop, fruit, vegetable, or plant directly from the visual image.';
-
-      const prompt = `
-You are a world-class plant pathologist and agricultural AI.
-${cropHintLine}
-Analyze this photo carefully—it may be ANY fruit, vegetable, crop, leaf, stem, or horticultural produce worldwide (not limited to any fixed list).
-Diagnose whether it is HEALTHY or affected by any disease, pest, rot, mold, or nutrient deficiency, and give practical organic + chemical treatments and dosages.
-Respond ONLY with raw JSON matching this exact schema:
-{
-  "id": "gemini-live-diagnosis",
-  "crop": "Exact name of the fruit, vegetable, or crop",
-  "diseaseName": "Accurate disease name or 'Healthy Specimen (No Disease Detected)'",
-  "pathogen": "Scientific pathogen name or 'None'",
-  "pathogenType": "Fungal / Bacterial / Viral / Insect / Nutritional / Healthy Flora",
-  "severity": "Mild / Moderate / Severe / None",
-  "confidence": 96.5,
-  "isHealthy": false,
-  "description": "2-sentence summary identifying the crop/produce and visual pathology observed",
-  "symptoms": ["Symptom 1", "Symptom 2", "Symptom 3"],
-  "causes": ["Cause 1", "Cause 2"],
-  "organicRemedy": ["Organic remedy 1 with dosage", "Organic remedy 2 with dosage"],
-  "chemicalTreatment": ["Chemical spray 1 with dosage", "Chemical spray 2 with dosage"],
-  "preventativeMeasures": ["Prevention step 1", "Prevention step 2"],
-  "dosages": {
-    "sprayerVolumeLiters": 15,
-    "chemicalGramsPerLiter": 2.0,
-    "recommendedChemical": "Recommended curative or bio-agent",
-    "safetyIntervalDays": 7
-  },
-  "recoveryPeriod": "10 - 14 Days",
-  "idealWeatherConditions": { "temperature": "20 - 28°C", "humidity": "> 80%", "riskLevel": "HIGH" },
-  "boundingBoxes": [{ "x": 28, "y": 28, "width": 42, "height": 36, "label": "Detected Region" }]
-}`;
-
-      const { text: candidateText, model } = await callGeminiEndpoint(effectiveApiKey, {
-        contents: [
-          {
-            parts: [
-              { text: prompt },
-              { inline_data: { mime_type: mimeType, data: cleanBase64 } }
-            ]
-          }
-        ],
-        generationConfig: {
-          temperature: 0.2,
-          responseMimeType: 'application/json'
-        }
-      });
-
-      const cleanedJson = candidateText
-        .trim()
-        .replace(/^```json\s*/i, '')
-        .replace(/^```\s*/i, '')
-        .replace(/\s*```$/i, '');
-      const parsed = JSON.parse(cleanedJson);
-
-      return {
-        ...parsed,
-        sampleImage: base64Image,
-        boundingBoxes: parsed.isHealthy ? [] : (parsed.boundingBoxes || []),
-        source: `GEMINI_VISION_LIVE (${model})`
-      };
-    } catch (err) {
-      console.warn('Gemini Live API call failed, falling back to Colab Keras model:', err);
+  // 1. Secure Backend Gemini Vision API (API key stays hidden on backend server)
+  try {
+    const backendResult = await diagnoseViaBackend({
+      imageBase64: base64Image,
+      presetId: null,
+      selectedCrop,
+      fileName
+    });
+    if (backendResult && backendResult.crop && backendResult.diseaseName) {
+      return backendResult;
     }
+  } catch (err) {
+    console.warn('Backend Gemini Vision unavailable, using local Colab Keras model:', err.message);
   }
 
   // Extract visual lesion boxes for Grad-CAM / bounding box overlay
@@ -513,25 +396,12 @@ Respond ONLY with raw JSON matching this exact schema:
 /**
  * Ask Dr. Kisan (AI Agronomist)
  */
-export async function askAgronomist(userQuery, cropContext, userApiKey = null, language = 'en') {
-  const effectiveApiKey = (userApiKey || import.meta.env?.VITE_GEMINI_API_KEY || '').trim();
-  if (effectiveApiKey.length > 15) {
-    try {
-      const systemInstruction = `You are "Dr. Kisan", a friendly, deeply knowledgeable senior agricultural scientist and agronomist advising farmers.
-Current diagnosis context:
-- Crop: ${cropContext?.crop || 'Crop'}
-- Diagnosed Condition: ${cropContext?.diseaseName || 'None'}
-- Pathogen: ${cropContext?.pathogen || 'N/A'}
-Answer clearly in bullet points with practical farmer-friendly steps, safety tips, organic remedies, and chemical dosages.
-Respond in language code: ${language}.`;
-
-      const { text: reply } = await callGeminiEndpoint(effectiveApiKey, {
-        contents: [{ parts: [{ text: `${systemInstruction}\n\nFarmer question: ${userQuery}` }] }]
-      });
-      if (reply) return reply;
-    } catch (err) {
-      console.warn('Gemini chat error:', err);
-    }
+export async function askAgronomist(userQuery, cropContext, _unusedApiKey = null, language = 'en') {
+  try {
+    const res = await chatViaBackend({ userQuery, cropContext, language });
+    if (res?.reply) return res.reply;
+  } catch (err) {
+    console.warn('Backend chat unavailable, using offline agronomist fallback:', err.message);
   }
 
   await new Promise(r => setTimeout(r, 800));

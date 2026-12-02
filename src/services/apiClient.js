@@ -1,0 +1,65 @@
+const API_BASE = import.meta.env?.VITE_API_BASE_URL || '/api';
+
+async function apiRequest(path, options = {}, timeoutMs = 25000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+      signal: controller.signal,
+      ...options
+    });
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}));
+      throw new Error(errBody.error || `HTTP ${res.status}`);
+    }
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function fetchBackendHealth() {
+  return apiRequest('/health', { method: 'GET' }, 4000);
+}
+
+export async function diagnoseViaBackend({ imageBase64, presetId = null, selectedCrop = 'auto', fileName = '' }) {
+  return apiRequest('/diagnose', {
+    method: 'POST',
+    body: JSON.stringify({ imageBase64, presetId, selectedCrop, fileName })
+  }, 30000);
+}
+
+export async function chatViaBackend({ userQuery, cropContext, language = 'en' }) {
+  return apiRequest('/chat', {
+    method: 'POST',
+    body: JSON.stringify({ userQuery, cropContext, language })
+  }, 20000);
+}
+
+export async function fetchScanHistory(limit = 20) {
+  return apiRequest(`/history?limit=${limit}`, { method: 'GET' }, 5000);
+}
+
+export async function saveScanToBackend(record) {
+  return apiRequest('/history', {
+    method: 'POST',
+    body: JSON.stringify(record)
+  }, 5000);
+}
+
+export async function clearBackendHistory() {
+  return apiRequest('/history', { method: 'DELETE' }, 5000);
+}
+
+export async function fetchAgenciesFromBackend(medicine = '') {
+  const qs = medicine ? `?medicine=${encodeURIComponent(medicine)}` : '';
+  return apiRequest(`/agencies${qs}`, { method: 'GET' }, 5000);
+}
+
+export async function savePrescriptionToBackend(payload) {
+  return apiRequest('/prescriptions', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  }, 5000);
+}

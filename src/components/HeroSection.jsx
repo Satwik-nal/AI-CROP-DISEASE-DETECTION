@@ -12,7 +12,7 @@ import {
 
 export default function HeroSection({ t, onScrollToScanner, onSelectPreset }) {
   return (
-    <div className="relative overflow-hidden bg-gradient-to-b from-emerald-50/70 via-white to-slate-50 dark:from-slate-900 dark:via-slate-950 dark:to-slate-950 pt-8 pb-12 sm:pt-14 sm:pb-16 border-b border-emerald-100/50 dark:border-slate-800">
+    <div className="relative overflow-hidden bg-gradient-to-b from-emerald-50/70 via-white to-slate-50 pt-8 pb-12 sm:pt-14 sm:pb-16 border-b border-emerald-100/50">
       
       {/* Decorative Background Glows */}
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-7xl h-96 overflow-hidden pointer-events-none opacity-40">
@@ -25,7 +25,7 @@ export default function HeroSection({ t, onScrollToScanner, onSelectPreset }) {
 
 
         {/* Main Title */}
-        <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold text-slate-900 dark:text-white tracking-tight max-w-4xl mx-auto leading-tight sm:leading-none">
+        <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold text-slate-900 tracking-tight max-w-4xl mx-auto leading-tight sm:leading-none">
           {t.heroHeading.split(',')[0]}
           {t.heroHeading.includes(',') && (
             <span className="block mt-2 bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent">
@@ -35,7 +35,7 @@ export default function HeroSection({ t, onScrollToScanner, onSelectPreset }) {
         </h1>
 
         {/* Subtitle */}
-        <p className="mt-5 text-base sm:text-lg text-slate-600 dark:text-slate-400 max-w-2xl mx-auto leading-relaxed">
+        <p className="mt-5 text-base sm:text-lg text-slate-600 max-w-2xl mx-auto leading-relaxed">
           {t.heroSubheading}
         </p>
 
@@ -62,28 +62,28 @@ export default function HeroSection({ t, onScrollToScanner, onSelectPreset }) {
         {/* Quick Stats Grid */}
         <div className="mt-12 sm:mt-16 grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-6 max-w-4xl mx-auto">
           
-          <div className="bg-white/80 dark:bg-slate-800/80 backdrop-blur rounded-2xl p-4 border border-slate-100 dark:border-slate-700 shadow-sm">
-            <div className="flex items-center justify-center w-10 h-10 mx-auto rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 mb-2">
+          <div className="bg-white/80 backdrop-blur rounded-2xl p-4 border border-slate-100 shadow-sm">
+            <div className="flex items-center justify-center w-10 h-10 mx-auto rounded-xl bg-blue-50 text-blue-600 mb-2">
               <TrendingUp className="w-5 h-5" />
             </div>
-            <div className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">25+</div>
-            <div className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">{t.statDiseases}</div>
+            <div className="text-2xl sm:text-3xl font-bold text-slate-900">25+</div>
+            <div className="text-xs text-slate-500 font-medium mt-0.5">{t.statDiseases}</div>
           </div>
 
-          <div className="bg-white/80 dark:bg-slate-800/80 backdrop-blur rounded-2xl p-4 border border-slate-100 dark:border-slate-700 shadow-sm">
-            <div className="flex items-center justify-center w-10 h-10 mx-auto rounded-xl bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 mb-2">
+          <div className="bg-white/80 backdrop-blur rounded-2xl p-4 border border-slate-100 shadow-sm">
+            <div className="flex items-center justify-center w-10 h-10 mx-auto rounded-xl bg-amber-50 text-amber-600 mb-2">
               <Zap className="w-5 h-5" />
             </div>
-            <div className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">&lt; 1.5s</div>
-            <div className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">{t.statInstant}</div>
+            <div className="text-2xl sm:text-3xl font-bold text-slate-900">&lt; 1.5s</div>
+            <div className="text-xs text-slate-500 font-medium mt-0.5">{t.statInstant}</div>
           </div>
 
-          <div className="bg-white/80 dark:bg-slate-800/80 backdrop-blur rounded-2xl p-4 border border-slate-100 dark:border-slate-700 shadow-sm">
-            <div className="flex items-center justify-center w-10 h-10 mx-auto rounded-xl bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 mb-2">
+          <div className="bg-white/80 backdrop-blur rounded-2xl p-4 border border-slate-100 shadow-sm">
+            <div className="flex items-center justify-center w-10 h-10 mx-auto rounded-xl bg-purple-50 text-purple-600 mb-2">
               <Globe2 className="w-5 h-5" />
             </div>
-            <div className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">7+</div>
-            <div className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">{t.statLanguages}</div>
+            <div className="text-2xl sm:text-3xl font-bold text-slate-900">7+</div>
+            <div className="text-xs text-slate-500 font-medium mt-0.5">{t.statLanguages}</div>
           </div>
 
         </div>

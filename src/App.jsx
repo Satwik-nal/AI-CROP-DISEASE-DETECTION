@@ -18,18 +18,6 @@ import SettingsModal from './components/SettingsModal';
 
 export default function App() {
   const [currentLang, setCurrentLang] = useState('en');
-  const [isDarkMode, setIsDarkMode] = useState(() => {
-    const saved = localStorage.getItem('agrivision_dark_mode');
-    if (saved !== null) {
-      return JSON.parse(saved);
-    }
-
-    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-      return true;
-    }
-
-    return false;
-  });
   const [userApiKey, setUserApiKey] = useState(() => localStorage.getItem('agrivision_gemini_api_key') || '');
   const [currentDiagnosis, setCurrentDiagnosis] = useState(CROP_DISEASES[0]); // Start with rich initial diagnosis (Tomato Late Blight)
   const [selectedPresetId, setSelectedPresetId] = useState('tomato-late-blight');
@@ -55,14 +43,6 @@ export default function App() {
   });
 
   const t = TRANSLATIONS[currentLang] || TRANSLATIONS.en;
-
-  // Apply dark mode class to <html>
-  useEffect(() => {
-    const root = document.documentElement;
-    root.classList.toggle('dark', isDarkMode);
-    root.style.colorScheme = isDarkMode ? 'dark' : 'light';
-    localStorage.setItem('agrivision_dark_mode', JSON.stringify(isDarkMode));
-  }, [isDarkMode]);
 
   // Save history to localStorage
   useEffect(() => {
@@ -172,7 +152,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col selection:bg-emerald-500 selection:text-white transition-colors duration-300">
+    <div className="min-h-screen bg-slate-50 flex flex-col selection:bg-emerald-500 selection:text-white">
       
       {/* Navigation */}
       <Navbar
@@ -183,8 +163,6 @@ export default function App() {
         activeSection={activeSection}
         setActiveSection={setActiveSection}
         hasApiKey={userApiKey.length > 15}
-        isDarkMode={isDarkMode}
-        onToggleDarkMode={() => setIsDarkMode(prev => !prev)}
       />
 
       {/* Hero Header */}
@@ -195,7 +173,7 @@ export default function App() {
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 space-y-12 dark:bg-slate-950">
+      <main className="flex-1 space-y-12">
         
         {/* Detection Studio (Input, Camera & Scanner) */}
         <DetectionStudio

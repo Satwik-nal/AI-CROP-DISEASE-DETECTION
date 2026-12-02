@@ -6,10 +6,6 @@
   color: #0f172a;
 }
 
-.dark {
-  color-scheme: dark;
-}
-
 @layer base {
   html {
     background-color: #f8fafc;
@@ -17,25 +13,8 @@
   }
 
   body {
-    @apply bg-slate-50 text-slate-900 font-sans transition-colors duration-300 antialiased;
+    @apply bg-slate-50 text-slate-900 font-sans antialiased;
   }
-
-  .dark body {
-    @apply bg-slate-950 text-slate-100;
-  }
-}
-
-/* Dark mode glass panel override */
-.dark .glass-panel {
-  background: rgba(15, 23, 42, 0.88);
-  border-color: rgba(51, 65, 85, 0.7);
-  box-shadow: 0 12px 30px rgba(2, 6, 23, 0.42);
-}
-
-html:not(.dark) .glass-panel {
-  background: rgba(255, 255, 255, 0.8);
-  border-color: rgba(226, 232, 240, 0.9);
-  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.06);
 }
 
 /* Custom scanner animation */
@@ -63,11 +42,5 @@ html:not(.dark) .glass-panel {
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid rgba(226, 232, 240, 0.8);
-}
-
-.glass-panel-dark {
-  background: rgba(15, 23, 42, 0.85);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(51, 65, 85, 0.5);
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.06);
 }

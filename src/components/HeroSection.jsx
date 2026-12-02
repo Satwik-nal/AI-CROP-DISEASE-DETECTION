@@ -66,7 +66,7 @@ export default function HeroSection({ t, onScrollToScanner, onSelectPreset }) {
             <div className="flex items-center justify-center w-10 h-10 mx-auto rounded-xl bg-blue-50 text-blue-600 mb-2">
               <TrendingUp className="w-5 h-5" />
             </div>
-            <div className="text-2xl sm:text-3xl font-bold text-slate-900">25+</div>
+            <div className="text-2xl sm:text-3xl font-bold text-slate-900">65+</div>
             <div className="text-xs text-slate-500 font-medium mt-0.5">{t.statDiseases}</div>
           </div>
 

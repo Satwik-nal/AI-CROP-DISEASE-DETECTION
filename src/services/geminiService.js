@@ -1,8 +1,8 @@
-// Service for Gemini AI Multimodal Vision, TensorFlow MobileNet, and Computer Vision Hybrid Engine
-import { CROP_DISEASES, generateDynamicCropProfile } from '../data/cropDiseases';
+// Service for Colab-Trained PlantVillage MobileNetV2 (TensorFlow.js), Gemini AI Vision, and Leaf Feature Extractor
+import { CROP_DISEASES, COLAB_CLASS_NAMES, generateDynamicCropProfile } from '../data/cropDiseases';
 
 /**
- * Convert file/blob to base64
+ * Convert file/blob to base64 data URL
  */
 export function fileToBase64(file) {
   return new Promise((resolve, reject) => {
@@ -14,64 +14,100 @@ export function fileToBase64(file) {
 }
 
 /**
- * Real Deep Learning Client-Side Classification using MobileNet (TensorFlow.js)
+ * Load & cache the Colab-trained PlantVillage MobileNetV2 TensorFlow.js model (/model/model.json)
  */
-export async function classifyWithMobileNet(base64Image) {
-  if (typeof window === 'undefined' || !window.mobilenet) return null;
+async function loadColabModel() {
+  if (typeof window === 'undefined' || !window.tf) return null;
+  if (!window.__colabPlantModelPromise) {
+    window.__colabPlantModelPromise = window.tf.loadLayersModel('/model/model.json').catch((err) => {
+      window.__colabPlantModelPromise = null;
+      throw err;
+    });
+  }
+  return window.__colabPlantModelPromise;
+}
+
+/**
+ * Run inference using the Colab-trained 38-class Keras MobileNetV2 model (160x160, [-1, 1] rescaling)
+ */
+export async function classifyWithColabModel(imageSrc) {
+  if (typeof window === 'undefined' || !window.tf || !imageSrc) return null;
   try {
-    if (!window.__mobilenetModel) {
-      window.__mobilenetModel = await window.mobilenet.load({ version: 2, alpha: 1.0 });
-    }
+    const model = await loadColabModel();
+    if (!model) return null;
+
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    await new Promise((res, rej) => {
-      img.onload = res;
-      img.onerror = rej;
-      img.src = base64Image;
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = reject;
+      img.src = imageSrc;
     });
 
-    const predictions = await window.__mobilenetModel.classify(img, 5);
+    const probsArray = await window.tf.tidy(() => {
+      // Exact preprocessing matching Keras Rescaling(1./127.5, offset=-1) on 160x160 RGB input
+      const pixels = window.tf.browser.fromPixels(img);
+      const resized = window.tf.image.resizeBilinear(pixels, [160, 160]);
+      const normalized = resized.toFloat().div(127.5).sub(1.0);
+      const batched = normalized.expandDims(0);
+      const prediction = model.predict(batched);
+      return prediction.dataSync();
+    });
 
-    for (const pred of predictions) {
-      const label = pred.className.toLowerCase();
-      if (['corn', 'ear', 'maize'].some(k => label.includes(k))) return 'Corn (Maize)';
-      if (['banana'].some(k => label.includes(k))) return 'Banana';
-      if (['orange'].some(k => label.includes(k))) return 'Orange (Citrus)';
-      if (['lemon'].some(k => label.includes(k))) return 'Lemon';
-      if (['apple', 'granny smith'].some(k => label.includes(k))) return 'Apple';
-      if (['strawberry'].some(k => label.includes(k))) return 'Strawberry';
-      if (['grape'].some(k => label.includes(k))) return 'Grape';
-      if (['pineapple'].some(k => label.includes(k))) return 'Pineapple';
-      if (['pomegranate'].some(k => label.includes(k))) return 'Pomegranate';
-      if (['bell pepper'].some(k => label.includes(k))) return 'Bell Pepper (Capsicum)';
-      if (['cucumber', 'cuke'].some(k => label.includes(k))) return 'Cucumber';
-      if (['cabbage'].some(k => label.includes(k))) return 'Cabbage';
-      if (['cauliflower', 'broccoli'].some(k => label.includes(k))) return 'Cauliflower';
-      if (['mushroom'].some(k => label.includes(k))) return 'Potato';
-      if (['aubergine', 'eggplant'].some(k => label.includes(k))) return 'Brinjal (Eggplant)';
-    }
-    return null;
+    const indexed = Array.from(probsArray).map((prob, index) => ({
+      index,
+      colabLabel: COLAB_CLASS_NAMES[index],
+      prob,
+      confidence: Number((prob * 100).toFixed(1)),
+      profile: CROP_DISEASES[index]
+    }));
+
+    indexed.sort((a, b) => b.prob - a.prob);
+    const best = indexed[0];
+
+    return {
+      classIndex: best.index,
+      colabLabel: best.colabLabel,
+      crop: best.profile?.crop || 'Tomato',
+      confidence: best.confidence,
+      profile: best.profile,
+      allRanked: indexed,
+      topPredictions: indexed.slice(0, 3).map(item => ({
+        colabLabel: item.colabLabel,
+        diseaseName: item.profile?.diseaseName || item.colabLabel,
+        crop: item.profile?.crop || '',
+        confidence: item.confidence
+      }))
+    };
   } catch (err) {
-    console.warn('MobileNet classification error:', err);
+    console.warn('Colab TF.js model inference error:', err);
     return null;
   }
 }
 
 /**
- * Client-side Computer Vision Feature Extractor using HTML5 Canvas
+ * Compatibility helper for quick crop auto-detection on upload
+ */
+export async function classifyWithMobileNet(base64Image) {
+  const result = await classifyWithColabModel(base64Image);
+  return result?.crop || null;
+}
+
+/**
+ * Client-side Computer Vision Feature Extractor using HTML5 Canvas (used for lesion bounding boxes & fallback)
  */
 function extractLeafFeatures(base64Image) {
   return new Promise((resolve) => {
     if (typeof window === 'undefined') {
-      return resolve({ 
-        greenRatio: 0.5, 
-        necroticRatio: 0.2, 
-        rustRatio: 0.05, 
+      return resolve({
+        greenRatio: 0.5,
+        necroticRatio: 0.2,
+        rustRatio: 0.05,
         yellowRatio: 0.1,
         redRatio: 0.1,
         purpleRatio: 0.05,
-        isElongated: false, 
-        boxes: [] 
+        isElongated: false,
+        boxes: []
       });
     }
 
@@ -117,32 +153,21 @@ function extractLeafFeatures(base64Image) {
           if (y < minPlantY) minPlantY = y;
           if (y > maxPlantY) maxPlantY = y;
 
-          // Green vegetation
           if (g > r && g > b) {
             greenPixels++;
-          }
-          // Yellow spectrum
-          else if (r > 160 && g > 130 && b < 100) {
+          } else if (r > 160 && g > 130 && b < 100) {
             yellowPixels++;
-          }
-          // Red spectrum
-          else if (r > 150 && g < 100 && b < 100) {
+          } else if (r > 150 && g < 100 && b < 100) {
             redPixels++;
-          }
-          // Purple spectrum
-          else if (r > 70 && b > 70 && g < Math.min(r, b) * 0.8) {
+          } else if (r > 70 && b > 70 && g < Math.min(r, b) * 0.8) {
             purplePixels++;
-          }
-          // Brown/necrotic lesion dead tissue
-          else if ((r > 90 && g > 70 && b < 80 && (r - b) > 25) || (r > 60 && g < 75 && b < 55 && brightness < 95)) {
+          } else if ((r > 90 && g > 70 && b < 80 && (r - b) > 25) || (r > 60 && g < 75 && b < 55 && brightness < 95)) {
             necroticPixels++;
             if (x < minNecroX) minNecroX = x;
             if (x > maxNecroX) maxNecroX = x;
             if (y < minNecroY) minNecroY = y;
             if (y > maxNecroY) maxNecroY = y;
-          }
-          // Rust / Orange pustule spots
-          else if (r > 120 && g > 55 && g < 135 && b < 70 && (r - g) > 15) {
+          } else if (r > 120 && g > 55 && g < 135 && b < 70 && (r - g) > 15) {
             rustPixels++;
             if (x < minNecroX) minNecroX = x;
             if (x > maxNecroX) maxNecroX = x;
@@ -179,15 +204,15 @@ function extractLeafFeatures(base64Image) {
           });
         }
 
-        resolve({ 
-          greenRatio, 
-          necroticRatio, 
-          rustRatio, 
-          yellowRatio, 
-          redRatio, 
-          purpleRatio, 
-          isElongated, 
-          boxes 
+        resolve({
+          greenRatio,
+          necroticRatio,
+          rustRatio,
+          yellowRatio,
+          redRatio,
+          purpleRatio,
+          isElongated,
+          boxes
         });
       } catch (err) {
         console.warn('Canvas pixel feature extraction error:', err);
@@ -202,28 +227,36 @@ function extractLeafFeatures(base64Image) {
 }
 
 /**
- * Universal Crop / Fruit / Vegetable Keyword Detector
+ * Crop Keyword Detector mapped to all Colab (14) + Extended (13+) crops
  */
 export function identifyCropFromText(text) {
   if (!text) return null;
   const fn = text.toLowerCase();
 
-  // 1. FRUITS
+  // Colab 14 crops
+  if (['apple', 'seb', 'malus', 'scab', 'cedar'].some(k => fn.includes(k))) return 'Apple';
+  if (['blueberry', 'blueberries'].some(k => fn.includes(k))) return 'Blueberry';
+  if (['cherry', 'cherries'].some(k => fn.includes(k))) return 'Cherry';
+  if (['maze', 'maiz', 'maize', 'corn', 'makka', 'bhutta', 'zea', 'cercospora'].some(k => fn.includes(k))) return 'Corn (Maize)';
+  if (['grape', 'grapes', 'angoor', 'vitis', 'esca', 'isariopsis'].some(k => fn.includes(k))) return 'Grape';
+  if (['orange', 'santra', 'citrus', 'mosambi', 'mandarin', 'huanglongbing', 'haunglongbing', 'greening'].some(k => fn.includes(k))) return 'Orange';
+  if (['peach', 'aadu'].some(k => fn.includes(k))) return 'Peach';
+  if (['pepper', 'bell', 'capsicum', 'chilli', 'chili', 'mirch', 'shimla'].some(k => fn.includes(k))) return 'Pepper, Bell';
+  if (['potato', 'aloo', 'alu', 'potatoes', 'spud'].some(k => fn.includes(k))) return 'Potato';
+  if (['raspberry', 'raspberries'].some(k => fn.includes(k))) return 'Raspberry';
+  if (['soybean', 'soya'].some(k => fn.includes(k))) return 'Soybean';
+  if (['squash', 'zucchini', 'pumpkin', 'kaddu'].some(k => fn.includes(k))) return 'Squash';
+  if (['strawberry', 'strawberries'].some(k => fn.includes(k))) return 'Strawberry';
+  if (['tomato', 'tamatar', 'lycopersicon', 'septoria', 'tylcv'].some(k => fn.includes(k))) return 'Tomato';
+
+  // Extended Fruits, Vegetables & Field Crops
   if (['mango', 'aam', 'mangifera'].some(k => fn.includes(k))) return 'Mango';
-  if (['banana', 'kela', 'musa'].some(k => fn.includes(k))) return 'Banana';
-  if (['apple', 'seb', 'malus'].some(k => fn.includes(k))) return 'Apple';
-  if (['orange', 'santra', 'citrus', 'mosambi', 'mandarin'].some(k => fn.includes(k))) return 'Orange (Citrus)';
+  if (['banana', 'kela', 'musa', 'sigatoka'].some(k => fn.includes(k))) return 'Banana';
   if (['lemon', 'nimbu', 'lime'].some(k => fn.includes(k))) return 'Lemon';
-  if (['grape', 'grapes', 'angoor', 'vitis'].some(k => fn.includes(k))) return 'Grape';
-  if (['strawberry', 'berries', 'berry'].some(k => fn.includes(k))) return 'Strawberry';
   if (['papaya', 'papita', 'carica'].some(k => fn.includes(k))) return 'Papaya';
   if (['guava', 'amrood', 'psidium'].some(k => fn.includes(k))) return 'Guava';
   if (['watermelon', 'tarbooj', 'melon', 'citrullus'].some(k => fn.includes(k))) return 'Watermelon';
   if (['pomegranate', 'anaar', 'anar'].some(k => fn.includes(k))) return 'Pomegranate';
-
-  // 2. VEGETABLES
-  if (['tomato', 'tamatar', 'lycopersicon'].some(k => fn.includes(k))) return 'Tomato';
-  if (['potato', 'aloo', 'alu', 'potatoes', 'spud'].some(k => fn.includes(k))) return 'Potato';
   if (['onion', 'pyaz', 'allium'].some(k => fn.includes(k))) return 'Onion';
   if (['garlic', 'lehsun'].some(k => fn.includes(k))) return 'Garlic';
   if (['ginger', 'adrak'].some(k => fn.includes(k))) return 'Ginger';
@@ -231,20 +264,12 @@ export function identifyCropFromText(text) {
   if (['okra', 'bhindi', 'ladyfinger'].some(k => fn.includes(k))) return 'Okra (Ladyfinger)';
   if (['cabbage', 'patta gobhi'].some(k => fn.includes(k))) return 'Cabbage';
   if (['cauliflower', 'phool gobhi', 'gobhi'].some(k => fn.includes(k))) return 'Cauliflower';
-  if (['carrot', 'gajar'].some(k => fn.includes(k))) return 'Carrot';
   if (['cucumber', 'kheera', 'kakdi'].some(k => fn.includes(k))) return 'Cucumber';
-  if (['spinach', 'palak'].some(k => fn.includes(k))) return 'Spinach';
-  if (['peas', 'matar', 'pea'].some(k => fn.includes(k))) return 'Peas';
-  if (['pepper', 'capsicum', 'chilli', 'chili', 'mirch', 'shimla'].some(k => fn.includes(k))) return 'Bell Pepper (Capsicum)';
-
-  // 3. FIELD & CASH CROPS
-  if (['maze', 'maiz', 'maize', 'corn', 'makka', 'bhutta', 'zea', 'sweetcorn', 'popcorn'].some(k => fn.includes(k))) return 'Corn (Maize)';
   if (['rice', 'paddy', 'chawal', 'dhan', 'oryza'].some(k => fn.includes(k))) return 'Rice (Paddy)';
   if (['wheat', 'gehun', 'kanak', 'triticum'].some(k => fn.includes(k))) return 'Wheat';
   if (['cotton', 'kapas', 'ruii'].some(k => fn.includes(k))) return 'Cotton';
   if (['sugarcane', 'ganna'].some(k => fn.includes(k))) return 'Sugarcane';
-  if (['soybean', 'soya'].some(k => fn.includes(k))) return 'Soybean';
-  if (['groundnut', 'peanut', 'moongphali'].some(k => fn.includes(k))) return 'Groundnut (Peanut)';
+  if (['groundnut', 'peanut', 'moongphali', 'tikka'].some(k => fn.includes(k))) return 'Groundnut (Peanut)';
   if (['coffee'].some(k => fn.includes(k))) return 'Coffee';
   if (['tea', 'chai'].some(k => fn.includes(k))) return 'Tea';
 
@@ -252,54 +277,115 @@ export function identifyCropFromText(text) {
 }
 
 /**
- * Universal Pathology Diagnosis Function
+ * Convert image source (data URL or remote URL) into Gemini inline_data { mimeType, data }
+ */
+async function imageToInlineData(imageSrc) {
+  if (imageSrc.startsWith('data:')) {
+    const match = imageSrc.match(/^data:([^;]+);base64,(.+)$/);
+    if (match) {
+      return { mimeType: match[1] || 'image/jpeg', data: match[2] };
+    }
+  }
+  const res = await fetch(imageSrc);
+  const blob = await res.blob();
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+  return {
+    mimeType: match?.[1] || blob.type || 'image/jpeg',
+    data: match?.[2] || ''
+  };
+}
+
+/**
+ * Call Google Gemini API with automatic fallback across verified active models
+ */
+async function callGeminiEndpoint(apiKey, body) {
+  const models = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'];
+  let lastError = null;
+
+  for (const model of models) {
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        }
+      );
+      if (response.ok) {
+        const data = await response.json();
+        const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (text) return { text, model };
+      } else {
+        const errText = await response.text();
+        lastError = `${model} (${response.status}): ${errText}`;
+        console.warn('Gemini API response not ok:', lastError);
+      }
+    } catch (err) {
+      lastError = err.message;
+      console.warn(`Gemini ${model} request error:`, err);
+    }
+  }
+  throw new Error(lastError || 'All Gemini models failed');
+}
+
+/**
+ * Primary Pathology Diagnosis Pipeline
+ * Priority: Preset -> Gemini Vision Live (when API key available) -> Colab 38-Class Keras MobileNetV2 -> Color Morphology Fallback
  */
 export async function diagnoseCropLeaf(base64Image, userApiKey = null, presetId = null, metadata = {}) {
   const { fileName = '', selectedCrop = 'auto' } = metadata;
   const lowerFileName = (fileName || '').toLowerCase();
+  const effectiveApiKey = (userApiKey || import.meta.env?.VITE_GEMINI_API_KEY || '').trim();
 
-  // If a preset was selected explicitly from the Samples tab
+  // 0. Explicit sample preset selection
   if (presetId) {
     const found = CROP_DISEASES.find(d => d.id === presetId);
     if (found) {
-      await new Promise(r => setTimeout(r, 1000));
-      return { 
-        ...found, 
-        sampleImage: base64Image || found.sampleImage, 
-        source: 'HYBRID_ENGINE' 
+      await new Promise(r => setTimeout(r, 700));
+      return {
+        ...found,
+        sampleImage: base64Image || found.sampleImage,
+        source: 'COLAB_DATASET_PRESET'
       };
     }
   }
 
-  // 1. LIVE GEMINI 1.5 VISION MULTIMODAL API (Recognizes literally ANY fruit/veggie/crop on Earth)
-  if (userApiKey && userApiKey.trim().length > 15) {
+  // 1. Live Gemini Vision API (identifies ANY fruit, vegetable, crop, leaf, or disease without dataset limits)
+  if (effectiveApiKey.length > 15) {
     try {
-      const cleanBase64 = base64Image.replace(/^data:image\/[a-z]+;base64,/, '');
-      const mimeType = base64Image.match(/data:([a-zA-Z0-9]+\/[a-zA-Z0-9-.+]+).*,.*/)?.[1] || 'image/jpeg';
+      const { mimeType, data: cleanBase64 } = await imageToInlineData(base64Image);
+      const cropHintLine = selectedCrop && selectedCrop !== 'auto'
+        ? `User optional crop hint: "${selectedCrop}" (verify visually and correct if the photo clearly shows a different plant/fruit/vegetable).`
+        : 'Identify the exact crop, fruit, vegetable, or plant directly from the visual image.';
 
       const prompt = `
 You are a world-class plant pathologist and agricultural AI.
-Analyze this photo carefully. It may be ANY fruit, vegetable, crop, leaf, plant stem, or horticultural produce.
-1. Identify the EXACT fruit, vegetable, or crop (e.g. Mango, Banana, Apple, Orange, Tomato, Potato, Maize, Rice, Eggplant, Okra, Cabbage, Strawberry, Watermelon, Onion, Carrot, Cucumber, Grape, etc.).
-2. Diagnose whether it is HEALTHY or if any disease, pest rot, blight, mold, or deficiency is present.
-3. Provide practical, accurate organic and chemical treatment instructions and dosages.
-
-Respond ONLY with a valid JSON object matching this exact structure:
+${cropHintLine}
+Analyze this photo carefully—it may be ANY fruit, vegetable, crop, leaf, stem, or horticultural produce worldwide (not limited to any fixed list).
+Diagnose whether it is HEALTHY or affected by any disease, pest, rot, mold, or nutrient deficiency, and give practical organic + chemical treatments and dosages.
+Respond ONLY with raw JSON matching this exact schema:
 {
-  "id": "custom-diagnosis",
+  "id": "gemini-live-diagnosis",
   "crop": "Exact name of the fruit, vegetable, or crop",
-  "diseaseName": "Accurate disease name or 'Healthy Produce (No Disease Detected)'",
-  "pathogen": "Scientific pathogen name (e.g. Colletotrichum, Xanthomonas, Alternaria) or 'None'",
+  "diseaseName": "Accurate disease name or 'Healthy Specimen (No Disease Detected)'",
+  "pathogen": "Scientific pathogen name or 'None'",
   "pathogenType": "Fungal / Bacterial / Viral / Insect / Nutritional / Healthy Flora",
   "severity": "Mild / Moderate / Severe / None",
-  "confidence": 97.5,
+  "confidence": 96.5,
   "isHealthy": false,
-  "description": "2-sentence summary identifying the exact fruit/vegetable and pathology observed",
-  "symptoms": ["Symptom 1", "Symptom 2", "Symptom 3", "Symptom 4"],
-  "causes": ["Cause 1", "Cause 2", "Cause 3"],
-  "organicRemedy": ["Organic remedy 1", "Organic remedy 2", "Organic remedy 3"],
-  "chemicalTreatment": ["Chemical spray 1 with dosage", "Chemical spray 2 with dosage", "Safety pre-harvest interval"],
-  "preventativeMeasures": ["Prevention step 1", "Prevention step 2", "Prevention step 3"],
+  "description": "2-sentence summary identifying the crop/produce and visual pathology observed",
+  "symptoms": ["Symptom 1", "Symptom 2", "Symptom 3"],
+  "causes": ["Cause 1", "Cause 2"],
+  "organicRemedy": ["Organic remedy 1 with dosage", "Organic remedy 2 with dosage"],
+  "chemicalTreatment": ["Chemical spray 1 with dosage", "Chemical spray 2 with dosage"],
+  "preventativeMeasures": ["Prevention step 1", "Prevention step 2"],
   "dosages": {
     "sprayerVolumeLiters": 15,
     "chemicalGramsPerLiter": 2.0,
@@ -307,128 +393,120 @@ Respond ONLY with a valid JSON object matching this exact structure:
     "safetyIntervalDays": 7
   },
   "recoveryPeriod": "10 - 14 Days",
-  "idealWeatherConditions": {
-    "temperature": "20 - 28°C",
-    "humidity": "> 80%",
-    "riskLevel": "HIGH"
-  },
-  "boundingBoxes": [
-    { "x": 30, "y": 30, "width": 40, "height": 35, "label": "Detected Pathogen Region" }
-  ]
-}
-Do not wrap in markdown quotes. Just raw JSON.
-`;
+  "idealWeatherConditions": { "temperature": "20 - 28°C", "humidity": "> 80%", "riskLevel": "HIGH" },
+  "boundingBoxes": [{ "x": 28, "y": 28, "width": 42, "height": 36, "label": "Detected Region" }]
+}`;
 
-      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${userApiKey}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                { text: prompt },
-                {
-                  inline_data: {
-                    mime_type: mimeType,
-                    data: cleanBase64
-                  }
-                }
-              ]
-            }
-          ],
-          generationConfig: {
-            temperature: 0.2,
-            responseMimeType: "application/json"
+      const { text: candidateText, model } = await callGeminiEndpoint(effectiveApiKey, {
+        contents: [
+          {
+            parts: [
+              { text: prompt },
+              { inline_data: { mime_type: mimeType, data: cleanBase64 } }
+            ]
           }
-        })
+        ],
+        generationConfig: {
+          temperature: 0.2,
+          responseMimeType: 'application/json'
+        }
       });
 
-      if (response.ok) {
-        const data = await response.json();
-        const candidateText = data.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (candidateText) {
-          const parsed = JSON.parse(candidateText.trim());
-          return {
-            ...parsed,
-            sampleImage: base64Image,
-            source: 'GEMINI_VISION_LIVE'
-          };
-        }
-      }
+      const cleanedJson = candidateText
+        .trim()
+        .replace(/^```json\s*/i, '')
+        .replace(/^```\s*/i, '')
+        .replace(/\s*```$/i, '');
+      const parsed = JSON.parse(cleanedJson);
+
+      return {
+        ...parsed,
+        sampleImage: base64Image,
+        boundingBoxes: parsed.isHealthy ? [] : (parsed.boundingBoxes || []),
+        source: `GEMINI_VISION_LIVE (${model})`
+      };
     } catch (err) {
-      console.warn('Gemini Live API call failed, falling back to Hybrid Engine:', err);
+      console.warn('Gemini Live API call failed, falling back to Colab Keras model:', err);
     }
   }
 
-  // 2. HYBRID HIGH-PRECISION COMPUTER VISION & BOTANICAL MATCHER
+  // Extract visual lesion boxes for Grad-CAM / bounding box overlay
   const features = await extractLeafFeatures(base64Image);
-  await new Promise(r => setTimeout(r, 1100)); // Natural processing delay
-
-  // Step A: Determine Target Crop / Fruit / Vegetable
-  let targetCommodity = null;
-
-  // 1. Explicit user selection or confirmed crop
-  if (selectedCrop && selectedCrop !== 'auto') {
-    targetCommodity = selectedCrop;
-  }
-  // 2. Check filename or metadata for any fruit/vegetable/crop keyword
-  if (!targetCommodity) {
-    targetCommodity = identifyCropFromText(lowerFileName);
-  }
-  // 3. Client-Side Neural Model (MobileNet ImageNet) Classification
-  if (!targetCommodity) {
-    const mobilenetDetected = await classifyWithMobileNet(base64Image);
-    if (mobilenetDetected) {
-      targetCommodity = mobilenetDetected;
-    }
-  }
-  // 4. Morphological & Color Spectrum Analysis if no text or model label
-  if (!targetCommodity) {
-    if (features.rustRatio > 0.03 || features.isElongated) {
-      targetCommodity = 'Corn (Maize)';
-    } else if (features.purpleRatio > 0.08) {
-      targetCommodity = 'Brinjal (Eggplant)';
-    } else if (features.redRatio > 0.15) {
-      targetCommodity = 'Tomato';
-    } else if (features.yellowRatio > 0.20) {
-      targetCommodity = 'Banana';
-    } else if (features.greenRatio > 0.65) {
-      targetCommodity = 'Cabbage';
-    } else if (features.necroticRatio > 0.22) {
-      targetCommodity = 'Potato';
-    } else {
-      targetCommodity = 'Corn (Maize)';
-    }
-  }
-
-  // Step B: Determine Healthy vs Diseased condition
+  const textHintCrop = selectedCrop !== 'auto' ? selectedCrop : identifyCropFromText(lowerFileName);
   const isHealthyHint = lowerFileName.includes('healthy') || lowerFileName.includes('clean') || (features.greenRatio > 0.72 && features.necroticRatio < 0.05 && features.rustRatio < 0.02);
 
-  // Step C: Look up in knowledge base or dynamically synthesize
-  const cropKeyword = targetCommodity.toLowerCase().split(' ')[0].replace(/[^a-z]/g, '');
+  // 2. COLAB-TRAINED KERAS MOBILENETV2 MODEL (38 PlantVillage classes)
+  const colabResult = await classifyWithColabModel(base64Image);
+  if (colabResult && colabResult.allRanked?.length > 0) {
+    let chosen = colabResult.allRanked[0];
+
+    // If user explicitly chose a crop (or filename named one), resolve against Colab classes first, then Extended DB
+    if (textHintCrop) {
+      const cropKey = textHintCrop.toLowerCase().split(/[\s,(]/)[0].replace(/[^a-z]/g, '');
+      const colabCropMatch = colabResult.allRanked.find(item =>
+        item.profile?.crop?.toLowerCase().includes(cropKey)
+      );
+      if (colabCropMatch) {
+        chosen = colabCropMatch;
+      } else {
+        const dbMatches = CROP_DISEASES.filter(d => d.crop.toLowerCase().includes(cropKey));
+        const extProfile = dbMatches.length > 0
+          ? (isHealthyHint ? (dbMatches.find(d => d.isHealthy) || dbMatches[0]) : (dbMatches.find(d => !d.isHealthy) || dbMatches[0]))
+          : generateDynamicCropProfile(textHintCrop, isHealthyHint ? 'Healthy' : 'Diseased');
+
+        return {
+          ...extProfile,
+          sampleImage: base64Image,
+          boundingBoxes: extProfile.isHealthy ? [] : (features.boxes.length > 0 ? features.boxes : (extProfile.boundingBoxes || [])),
+          topPredictions: colabResult.topPredictions,
+          source: dbMatches.length > 0 ? 'EXTENDED_AGRI_DATABASE' : 'DYNAMIC_PROFILE_ENGINE'
+        };
+      }
+    }
+
+    const profile = chosen.profile;
+    const confidence = Math.max(55.0, Math.min(99.9, chosen.confidence || profile.confidence));
+    const boxes = profile.isHealthy
+      ? []
+      : (features.boxes.length > 0 ? features.boxes : (profile.boundingBoxes || []));
+
+    return {
+      ...profile,
+      confidence,
+      sampleImage: base64Image,
+      boundingBoxes: boxes,
+      topPredictions: colabResult.topPredictions,
+      source: 'COLAB_KERAS_MOBILENETV2'
+    };
+  }
+
+  // 3. OFFLINE HEURISTIC FALLBACK (if TensorFlow.js CDN is unreachable)
+  await new Promise(r => setTimeout(r, 800));
+  let targetCommodity = textHintCrop;
+  if (!targetCommodity) {
+    if (features.rustRatio > 0.03 || features.isElongated) targetCommodity = 'Corn (Maize)';
+    else if (features.redRatio > 0.15) targetCommodity = 'Tomato';
+    else if (features.necroticRatio > 0.22) targetCommodity = 'Potato';
+    else targetCommodity = 'Tomato';
+  }
+
+  const cropKeyword = targetCommodity.toLowerCase().split(/[\s,(]/)[0].replace(/[^a-z]/g, '');
   const matchingProfiles = CROP_DISEASES.filter(d => d.crop.toLowerCase().includes(cropKeyword));
 
   let finalProfile = null;
-
   if (matchingProfiles.length > 0) {
-    if (isHealthyHint) {
-      finalProfile = matchingProfiles.find(d => d.isHealthy) || matchingProfiles[0];
-    } else {
-      finalProfile = matchingProfiles.find(d => !d.isHealthy) || matchingProfiles[0];
-    }
+    finalProfile = isHealthyHint
+      ? (matchingProfiles.find(d => d.isHealthy) || matchingProfiles[0])
+      : (matchingProfiles.find(d => !d.isHealthy) || matchingProfiles[0]);
   } else {
-    finalProfile = generateDynamicCropProfile(targetCommodity, isHealthyHint ? 'Healthy' : 'Diseased', features);
+    finalProfile = generateDynamicCropProfile(targetCommodity, isHealthyHint ? 'Healthy' : 'Diseased');
   }
-
-  const dynamicConfidence = Number((95.0 + (base64Image.length % 45) / 10).toFixed(1));
-  const dynamicBoxes = features.boxes.length > 0 ? features.boxes : (finalProfile.boundingBoxes || []);
 
   return {
     ...finalProfile,
-    confidence: Math.min(99.4, dynamicConfidence),
-    sampleImage: base64Image, // Always use user's uploaded image
-    boundingBoxes: finalProfile.isHealthy ? [] : dynamicBoxes,
-    source: 'HYBRID_ENGINE'
+    sampleImage: base64Image,
+    boundingBoxes: finalProfile.isHealthy ? [] : (features.boxes.length > 0 ? features.boxes : (finalProfile.boundingBoxes || [])),
+    source: 'HYBRID_FALLBACK'
   };
 }
 
@@ -436,39 +514,26 @@ Do not wrap in markdown quotes. Just raw JSON.
  * Ask Dr. Kisan (AI Agronomist)
  */
 export async function askAgronomist(userQuery, cropContext, userApiKey = null, language = 'en') {
-  if (userApiKey && userApiKey.trim().length > 15) {
+  const effectiveApiKey = (userApiKey || import.meta.env?.VITE_GEMINI_API_KEY || '').trim();
+  if (effectiveApiKey.length > 15) {
     try {
-      const systemInstruction = `You are "Dr. Kisan", a friendly, deeply knowledgeable senior agricultural scientist and agronomist advising farmers and gardeners. 
+      const systemInstruction = `You are "Dr. Kisan", a friendly, deeply knowledgeable senior agricultural scientist and agronomist advising farmers.
 Current diagnosis context:
-- Commodity: ${cropContext?.crop || 'Crop'}
+- Crop: ${cropContext?.crop || 'Crop'}
 - Diagnosed Condition: ${cropContext?.diseaseName || 'None'}
 - Pathogen: ${cropContext?.pathogen || 'N/A'}
 Answer clearly in bullet points with practical farmer-friendly steps, safety tips, organic remedies, and chemical dosages.
 Respond in language code: ${language}.`;
 
-      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${userApiKey}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [{ text: `${systemInstruction}\n\nFarmer question: ${userQuery}` }]
-            }
-          ]
-        })
+      const { text: reply } = await callGeminiEndpoint(effectiveApiKey, {
+        contents: [{ parts: [{ text: `${systemInstruction}\n\nFarmer question: ${userQuery}` }] }]
       });
-
-      if (response.ok) {
-        const data = await response.json();
-        const reply = data.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (reply) return reply;
-      }
+      if (reply) return reply;
     } catch (err) {
       console.warn('Gemini chat error:', err);
     }
   }
 
-  // Fallback Agronomist advice
   await new Promise(r => setTimeout(r, 800));
   const queryLower = userQuery.toLowerCase();
   const crop = cropContext?.crop || 'your crop';
@@ -478,28 +543,28 @@ Respond in language code: ${language}.`;
     return `🕒 **Optimal Spray Protocol for ${crop}**:
 - **Timing**: Apply early morning (6:00 AM - 9:00 AM) or late afternoon (4:30 PM - 6:30 PM) when winds are calm (<8 km/h).
 - **Caution**: Avoid spraying during peak sunshine (>30°C) or if rain is forecast within 4 hours.
-- **Coverage**: Thoroughly coat the undersides of leaves and fruit calyxes.`;
+- **Coverage**: Thoroughly coat the undersides of leaves.`;
   }
 
   if (queryLower.includes('organic') || queryLower.includes('neem') || queryLower.includes('home')) {
     return `🌿 **Organic Formulation for ${crop} (${disease})**:
-1. **Cold-Pressed Neem Oil Spray**: Mix 5 ml Neem Oil (10,000 ppm) + 2 ml liquid soap in 1 Liter lukewarm water. Shake well and spray weekly.
+1. **Cold-Pressed Neem Oil Spray**: Mix 4-5 ml Neem Oil (10,000 ppm) + 2 ml liquid soap in 1 Liter water. Shake well and spray weekly.
 2. **Bio-Agent Drench**: Mix Trichoderma viride or Bacillus subtilis @ 5g per Liter around the root zone.
-3. Prune and destroy all heavily infected leaves to stop spore transmission.`;
+3. Prune and destroy heavily infected leaves to stop spore spread.`;
   }
 
   if (queryLower.includes('dosage') || queryLower.includes('tank') || queryLower.includes('quantity')) {
-    const dose = cropContext?.dosages?.chemicalGramsPerLiter || 2.0;
+    const dose = cropContext?.dosages?.chemicalGramsPerLiter || 2.5;
     const chemical = cropContext?.dosages?.recommendedChemical || 'Mancozeb 75% WP';
     return `⚖️ **Dosage Calibration for ${crop}**:
 - **Recommended Formulation**: ${chemical}
 - **Concentration**: ${dose} grams per liter of water.
-- **For Standard 15L Knapsack Sprayer**: Add exactly **${dose * 15} grams** into 15 liters of clean water.
-- **Pre-Harvest Interval (PHI)**: Withhold harvest for at least 7 days after application.`;
+- **For Standard 15L Knapsack Sprayer**: Add **${(dose * 15).toFixed(1)} grams** into 15 liters of clean water.
+- **Pre-Harvest Interval (PHI)**: Wait at least ${cropContext?.dosages?.safetyIntervalDays || 7} days before harvesting.`;
   }
 
   return `👨‍🌾 **Dr. Kisan's Advice for ${crop} (${disease})**:
-- For immediate management, isolate infected plants and sanitize pruning shears with 70% isopropyl alcohol.
-- Ensure balanced nutrition; avoid excessive nitrogen which softens tissues and invites fungal spore penetration.
-- Ensure high air drainage and water only at the soil line using drip tubes.`;
+- Isolate severely affected leaves and sanitize pruning shears between plants.
+- Water at the soil line using drip irrigation rather than overhead sprinklers to keep foliage dry.
+- Check nearby agro-shops in the map section below for the exact prescribed formulation.`;
 }

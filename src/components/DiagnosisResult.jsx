@@ -104,13 +104,17 @@ export default function DiagnosisResult({
                   title="Click to switch produce if auto-detection guessed wrong"
                 >
                   <optgroup label="🍎 Fruits">
+                    <option value="Apple">🍎 Apple</option>
                     <option value="Mango">🥭 Mango</option>
                     <option value="Banana">🍌 Banana</option>
-                    <option value="Apple">🍎 Apple</option>
-                    <option value="Orange (Citrus)">🍊 Orange (Citrus)</option>
+                    <option value="Orange">🍊 Orange</option>
                     <option value="Lemon">🍋 Lemon</option>
                     <option value="Grape">🍇 Grape</option>
                     <option value="Strawberry">🍓 Strawberry</option>
+                    <option value="Cherry">🍒 Cherry</option>
+                    <option value="Peach">🍑 Peach</option>
+                    <option value="Blueberry">🫐 Blueberry</option>
+                    <option value="Raspberry">🫐 Raspberry</option>
                     <option value="Papaya">🍈 Papaya</option>
                     <option value="Guava">🍐 Guava</option>
                     <option value="Watermelon">🍉 Watermelon</option>
@@ -119,30 +123,36 @@ export default function DiagnosisResult({
                   <optgroup label="🥕 Vegetables">
                     <option value="Tomato">🍅 Tomato</option>
                     <option value="Potato">🥔 Potato</option>
+                    <option value="Pepper, Bell">🫑 Bell Pepper</option>
                     <option value="Onion">🧅 Onion</option>
-                    <option value="Garlic">🧄 Garlic</option>
-                    <option value="Ginger">🫚 Ginger</option>
                     <option value="Brinjal (Eggplant)">🍆 Brinjal (Eggplant)</option>
                     <option value="Okra (Ladyfinger)">🌱 Okra (Ladyfinger)</option>
                     <option value="Cabbage">🥬 Cabbage</option>
                     <option value="Cauliflower">🥦 Cauliflower</option>
-                    <option value="Carrot">🥕 Carrot</option>
                     <option value="Cucumber">🥒 Cucumber</option>
-                    <option value="Spinach">🥬 Spinach</option>
-                    <option value="Peas">🫛 Peas</option>
-                    <option value="Bell Pepper (Capsicum)">🫑 Bell Pepper</option>
+                    <option value="Squash">🎃 Squash</option>
                   </optgroup>
                   <optgroup label="🌾 Field & Cash Crops">
                     <option value="Corn (Maize)">🌽 Corn (Maize)</option>
                     <option value="Rice (Paddy)">🌾 Rice (Paddy)</option>
                     <option value="Wheat">🌾 Wheat</option>
+                    <option value="Soybean">🌱 Soybean</option>
                     <option value="Cotton">☁️ Cotton</option>
                     <option value="Sugarcane">🎋 Sugarcane</option>
-                    <option value="Soybean">🌱 Soybean</option>
-                    <option value="Groundnut (Peanut)">🥜 Groundnut</option>
+                    <option value="Groundnut (Peanut)">🥜 Groundnut (Peanut)</option>
                     <option value="Coffee">☕ Coffee</option>
-                    <option value="Tea">🍵 Tea</option>
                   </optgroup>
+                  {![
+                    'Apple', 'Mango', 'Banana', 'Orange', 'Lemon', 'Grape', 'Strawberry', 'Cherry',
+                    'Peach', 'Blueberry', 'Raspberry', 'Papaya', 'Guava', 'Watermelon', 'Pomegranate',
+                    'Tomato', 'Potato', 'Pepper, Bell', 'Onion', 'Brinjal (Eggplant)', 'Okra (Ladyfinger)',
+                    'Cabbage', 'Cauliflower', 'Cucumber', 'Squash', 'Corn (Maize)', 'Rice (Paddy)',
+                    'Wheat', 'Soybean', 'Cotton', 'Sugarcane', 'Groundnut (Peanut)', 'Coffee'
+                  ].includes(diagnosis.crop) && (
+                    <optgroup label="🌱 Custom Produce">
+                      <option value={diagnosis.crop}>{diagnosis.crop}</option>
+                    </optgroup>
+                  )}
                 </select>
               </div>
               <span className="text-xs text-slate-500 font-medium italic">
@@ -232,6 +242,26 @@ export default function DiagnosisResult({
           <p className="text-sm text-slate-700 leading-relaxed bg-slate-50 p-4 rounded-2xl border border-slate-100">
             {diagnosis.description}
           </p>
+
+          {diagnosis.colabLabel && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-mono bg-slate-100 text-slate-700 px-2.5 py-1 rounded-lg border border-slate-200">
+                Dataset Class: {diagnosis.colabLabel}
+              </span>
+              {diagnosis.topPredictions?.slice(0, 3).map((pred, idx) => (
+                <span
+                  key={pred.colabLabel}
+                  className={`px-2.5 py-1 rounded-lg border font-medium ${
+                    idx === 0
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      : 'bg-white text-slate-600 border-slate-200'
+                  }`}
+                >
+                  #{idx + 1} {pred.diseaseName} ({pred.confidence}%)
+                </span>
+              ))}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-100">

@@ -141,7 +141,7 @@ export default function Navbar({
               }`}
             >
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{hasApiKey ? 'Gemini 1.5 Live' : 'Hybrid Model'}</span>
+              <span>{hasApiKey ? 'Gemini Vision Live' : 'Hybrid Model'}</span>
             </div>
 
             {/* Settings Trigger */}

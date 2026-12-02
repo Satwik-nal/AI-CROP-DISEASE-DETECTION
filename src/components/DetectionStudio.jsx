@@ -15,7 +15,7 @@ import {
   Search
 } from 'lucide-react';
 import { CROP_DISEASES } from '../data/cropDiseases';
-import { fileToBase64, identifyCropFromText, classifyWithMobileNet } from '../services/geminiService';
+import { fileToBase64, identifyCropFromText, classifyWithColabModel } from '../services/geminiService';
 
 export default function DetectionStudio({ 
   t, 
@@ -25,11 +25,13 @@ export default function DetectionStudio({
   onSelectSamplePreset,
   selectedPresetId
 }) {
+  const defaultPreview = CROP_DISEASES.find(d => d.id === 'tomato-late-blight')?.sampleImage || CROP_DISEASES[0].sampleImage;
   const [activeTab, setActiveTab] = useState('upload'); // 'upload' | 'camera' | 'samples'
-  const [previewImage, setPreviewImage] = useState(CROP_DISEASES[0].sampleImage);
+  const [previewImage, setPreviewImage] = useState(defaultPreview);
   const [selectedFileName, setSelectedFileName] = useState('specimen_leaf_photo.jpg');
   const [selectedCrop, setSelectedCrop] = useState('auto'); // 'auto' | exact crop name
   const [customCropName, setCustomCropName] = useState('');
+  const [sampleFilter, setSampleFilter] = useState('');
   const [isCameraActive, setIsCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState(null);
   const [dragOver, setDragOver] = useState(false);
@@ -40,25 +42,25 @@ export default function DetectionStudio({
   const streamRef = useRef(null);
 
   const scanSteps = [
-    'Initializing Tensor Engine & Preprocessing...',
-    'Extracting Morphology & Chlorophyll Signatures...',
-    'Scanning Necrotic Lesions & Pathogen Density...',
+    'Loading Colab Keras MobileNetV2 (160x160)...',
+    'Rescaling Tensor Pixels [-1, 1] & Feature Maps...',
+    'Evaluating 38 PlantVillage Disease Classes...',
     'Synthesizing Agronomic Advisory & Dosages...'
   ];
 
   const quickPillCrops = [
-    { label: '🌽 Maize / Corn', value: 'Corn (Maize)' },
-    { label: '🍅 Tomato', value: 'Tomato' },
-    { label: '🥔 Potato', value: 'Potato' },
-    { label: '🥭 Mango', value: 'Mango' },
-    { label: '🍌 Banana', value: 'Banana' },
     { label: '🍎 Apple', value: 'Apple' },
-    { label: '🧅 Onion', value: 'Onion' },
+    { label: '🫐 Blueberry', value: 'Blueberry' },
+    { label: '🍒 Cherry', value: 'Cherry' },
+    { label: '🌽 Corn (Maize)', value: 'Corn (Maize)' },
     { label: '🍇 Grape', value: 'Grape' },
-    { label: '🍊 Citrus', value: 'Orange (Citrus)' },
-    { label: '🍆 Brinjal', value: 'Brinjal (Eggplant)' },
-    { label: '🌾 Rice', value: 'Rice (Paddy)' },
-    { label: '🌾 Wheat', value: 'Wheat' }
+    { label: '🍊 Orange', value: 'Orange' },
+    { label: '🍑 Peach', value: 'Peach' },
+    { label: '🫑 Bell Pepper', value: 'Pepper, Bell' },
+    { label: '🥔 Potato', value: 'Potato' },
+    { label: '🍓 Strawberry', value: 'Strawberry' },
+    { label: '🍅 Tomato', value: 'Tomato' },
+    { label: '🎃 Squash', value: 'Squash' }
   ];
 
   // Rotate through scan steps during analysis
@@ -138,13 +140,10 @@ export default function DetectionStudio({
           setSelectedCrop(textDetected);
           setCustomCropName('');
         } else {
-          // 2. Client-side MobileNet AI classification from image pixels
-          classifyWithMobileNet(base64).then((aiDetected) => {
-            if (aiDetected) {
-              setSelectedCrop(aiDetected);
-              setCustomCropName('');
-            }
-          });
+          setSelectedCrop('auto');
+          setCustomCropName('');
+          // Pre-warm Colab Keras MobileNetV2 model in background
+          classifyWithColabModel(base64);
         }
       } catch (err) {
         console.error('Error reading file:', err);
@@ -167,12 +166,9 @@ export default function DetectionStudio({
         setSelectedCrop(textDetected);
         setCustomCropName('');
       } else {
-        classifyWithMobileNet(base64).then((aiDetected) => {
-          if (aiDetected) {
-            setSelectedCrop(aiDetected);
-            setCustomCropName('');
-          }
-        });
+        setSelectedCrop('auto');
+        setCustomCropName('');
+        classifyWithColabModel(base64);
       }
     }
   };
@@ -231,49 +227,48 @@ export default function DetectionStudio({
                 }}
                 className="w-full text-xs sm:text-sm font-semibold text-slate-800 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
               >
-                <option value="auto">🌱 Auto-Detect (AI Vision & Morphological Classifier)</option>
+                <option value="auto">🌱 Auto-Detect (Colab 38-Class Model + Extended DB)</option>
                 
-                <optgroup label="🍎 Fruits (11+)">
-                  <option value="Mango">🥭 Mango</option>
-                  <option value="Banana">🍌 Banana</option>
-                  <option value="Apple">🍎 Apple</option>
-                  <option value="Orange (Citrus)">🍊 Orange (Citrus)</option>
-                  <option value="Lemon">🍋 Lemon</option>
-                  <option value="Grape">🍇 Grape</option>
-                  <option value="Strawberry">🍓 Strawberry</option>
-                  <option value="Papaya">🍈 Papaya</option>
-                  <option value="Guava">🍐 Guava</option>
-                  <option value="Watermelon">🍉 Watermelon</option>
-                  <option value="Pomegranate">🍎 Pomegranate</option>
+                <optgroup label="🍎 Fruits (15 Crops • 29 Classes)">
+                  <option value="Apple">🍎 Apple (Scab, Black Rot, Cedar Rust, Healthy)</option>
+                  <option value="Mango">🥭 Mango (Anthracnose, Healthy)</option>
+                  <option value="Banana">🍌 Banana (Black Sigatoka, Healthy)</option>
+                  <option value="Orange">🍊 Orange (Citrus Greening, Citrus Canker)</option>
+                  <option value="Lemon">🍋 Lemon (Citrus Canker)</option>
+                  <option value="Grape">🍇 Grape (Black Rot, Esca, Leaf Blight, Downy Mildew, Healthy)</option>
+                  <option value="Strawberry">🍓 Strawberry (Leaf Scorch, Gray Mold, Healthy)</option>
+                  <option value="Cherry">🍒 Cherry (Powdery Mildew, Healthy)</option>
+                  <option value="Peach">🍑 Peach (Bacterial Spot, Healthy)</option>
+                  <option value="Blueberry">🫐 Blueberry (Healthy)</option>
+                  <option value="Raspberry">🫐 Raspberry (Healthy)</option>
+                  <option value="Papaya">🍈 Papaya (Ringspot Virus)</option>
+                  <option value="Guava">🍐 Guava (Guava Wilt)</option>
+                  <option value="Watermelon">🍉 Watermelon (Anthracnose & Stem Blight)</option>
+                  <option value="Pomegranate">🍎 Pomegranate (Bacterial Blight)</option>
                 </optgroup>
 
-                <optgroup label="🥕 Vegetables (14+)">
-                  <option value="Tomato">🍅 Tomato</option>
-                  <option value="Potato">🥔 Potato</option>
-                  <option value="Onion">🧅 Onion</option>
-                  <option value="Garlic">🧄 Garlic</option>
-                  <option value="Ginger">🫚 Ginger</option>
-                  <option value="Brinjal (Eggplant)">🍆 Brinjal (Eggplant)</option>
-                  <option value="Okra (Ladyfinger)">🌱 Okra (Ladyfinger)</option>
-                  <option value="Cabbage">🥬 Cabbage</option>
-                  <option value="Cauliflower">🥦 Cauliflower</option>
-                  <option value="Carrot">🥕 Carrot</option>
-                  <option value="Cucumber">🥒 Cucumber</option>
-                  <option value="Spinach">🥬 Spinach</option>
-                  <option value="Peas">🫛 Peas</option>
-                  <option value="Bell Pepper (Capsicum)">🫑 Bell Pepper (Capsicum)</option>
+                <optgroup label="🥕 Vegetables (10 Crops • 22 Classes)">
+                  <option value="Tomato">🍅 Tomato (10 Classes incl. Blights, Mold, Viruses)</option>
+                  <option value="Potato">🥔 Potato (Early Blight, Late Blight, Healthy)</option>
+                  <option value="Pepper, Bell">🫑 Bell Pepper (Bacterial Spot, Healthy)</option>
+                  <option value="Onion">🧅 Onion (Purple Blotch)</option>
+                  <option value="Brinjal (Eggplant)">🍆 Brinjal / Eggplant (Little Leaf)</option>
+                  <option value="Okra (Ladyfinger)">🌱 Okra / Ladyfinger (Yellow Vein Mosaic)</option>
+                  <option value="Cabbage">🥬 Cabbage (Black Rot)</option>
+                  <option value="Cauliflower">🥦 Cauliflower (Downy Mildew)</option>
+                  <option value="Cucumber">🥒 Cucumber (Powdery Mildew)</option>
+                  <option value="Squash">🎃 Squash (Powdery Mildew)</option>
                 </optgroup>
 
-                <optgroup label="🌾 Field & Cash Crops (9+)">
-                  <option value="Corn (Maize)">🌽 Corn (Maize)</option>
-                  <option value="Rice (Paddy)">🌾 Rice (Paddy)</option>
-                  <option value="Wheat">🌾 Wheat</option>
-                  <option value="Cotton">☁️ Cotton</option>
-                  <option value="Sugarcane">🎋 Sugarcane</option>
-                  <option value="Soybean">🌱 Soybean</option>
-                  <option value="Groundnut (Peanut)">🥜 Groundnut (Peanut)</option>
-                  <option value="Coffee">☕ Coffee</option>
-                  <option value="Tea">🍵 Tea</option>
+                <optgroup label="🌾 Field & Cash Crops (8 Crops • 14 Classes)">
+                  <option value="Corn (Maize)">🌽 Corn / Maize (Gray Spot, Common Rust, NLB, Healthy)</option>
+                  <option value="Rice (Paddy)">🌾 Rice / Paddy (Rice Blast, Brown Spot, Healthy)</option>
+                  <option value="Wheat">🌾 Wheat (Stripe Rust, Healthy)</option>
+                  <option value="Soybean">🌱 Soybean (Healthy)</option>
+                  <option value="Cotton">☁️ Cotton (Bacterial Blight)</option>
+                  <option value="Sugarcane">🎋 Sugarcane (Red Rot)</option>
+                  <option value="Groundnut (Peanut)">🥜 Groundnut / Peanut (Tikka Leaf Spot)</option>
+                  <option value="Coffee">☕ Coffee (Leaf Rust)</option>
                 </optgroup>
               </select>
             </div>
@@ -439,14 +434,28 @@ export default function DetectionStudio({
             </div>
           )}
 
-          {/* Tab 3: Preset Sample Leaves Gallery */}
+          {/* Tab 3: Colab Dataset 38-Class Samples Gallery */}
           {activeTab === 'samples' && (
             <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-2.5">
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">
-                Click any specimen below for instant demonstration:
-              </p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                  All Dataset Classes ({CROP_DISEASES.length})
+                </p>
+                <input
+                  type="text"
+                  placeholder="Filter class..."
+                  value={sampleFilter}
+                  onChange={(e) => setSampleFilter(e.target.value)}
+                  className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-emerald-500 w-36"
+                />
+              </div>
               <div className="grid grid-cols-2 gap-2.5 max-h-80 overflow-y-auto pr-1">
-                {CROP_DISEASES.slice(0, 10).map((preset) => (
+                {CROP_DISEASES.filter(p =>
+                  !sampleFilter.trim() ||
+                  p.crop.toLowerCase().includes(sampleFilter.toLowerCase()) ||
+                  p.diseaseName.toLowerCase().includes(sampleFilter.toLowerCase()) ||
+                  (p.colabLabel || '').toLowerCase().includes(sampleFilter.toLowerCase())
+                ).map((preset) => (
                   <div
                     key={preset.id}
                     onClick={() => handlePresetClick(preset)}
@@ -567,7 +576,7 @@ export default function DetectionStudio({
             <div className="mt-4 flex items-center justify-between text-xs text-slate-500">
               <span className="flex items-center space-x-1">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Calibrated for 35+ fruits, vegetables, cash crops, and tubers</span>
+                <span>38 Colab MobileNetV2 classes + 27 extended fruit, vegetable &amp; field crop profiles</span>
               </span>
               <span className="font-medium text-emerald-700">
                 Mode: {customCropName || (selectedCrop === 'auto' ? 'Auto-Detect' : selectedCrop)}

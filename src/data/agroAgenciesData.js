@@ -25,6 +25,9 @@ export const AGRO_AGENCIES = [
       'Tebuconazole 25.9% EC',
       'Tricyclazole 75% WP',
       'Copper Oxychloride 50% WP',
+      'Cymoxanil + Mancozeb 72% WP',
+      'Imidacloprid 17.8% SL',
+      'Spiromesifen / Abamectin Miticide',
       'Neem Oil 10,000 ppm'
     ],
     latOffset: 0.012,
@@ -80,7 +83,9 @@ export const AGRO_AGENCIES = [
       'Metalaxyl + Mancozeb (Ridomil Gold)',
       'Tricyclazole 75% WP',
       'Fludioxonil + Cyprodinil (Switch)',
-      'Captan 50% WP'
+      'Captan 50% WP',
+      'Sulfur 80% WP',
+      'Imidacloprid 17.8% SL'
     ],
     latOffset: 0.024,
     lngOffset: 0.022

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   X, 
   Key, 
@@ -20,6 +20,10 @@ export default function SettingsModal({
 }) {
   const [keyInput, setKeyInput] = useState(userApiKey || '');
   const [threshold, setThreshold] = useState(85);
+
+  useEffect(() => {
+    setKeyInput(userApiKey || '');
+  }, [userApiKey, isOpen]);
 
   if (!isOpen) return null;
 
@@ -81,7 +85,7 @@ export default function SettingsModal({
             />
             
             <p className="text-xs text-slate-500 leading-relaxed">
-              * Stored securely in your browser's local memory. When provided, allows diagnosing live custom photos via Gemini 1.5 Multimodal Vision. If blank, our Hybrid Pre-calibrated Neural Engine operates seamlessly.
+              * Stored securely in your browser's local memory (or loaded from `.env.local`). When provided, allows diagnosing ANY custom fruit, vegetable, or crop photo via Gemini 3.5 Flash Vision. If blank, our Colab MobileNetV2 &amp; local database engine operates seamlessly.
             </p>
           </div>
 
@@ -94,7 +98,7 @@ export default function SettingsModal({
                   ? 'bg-indigo-100 text-indigo-700'
                   : 'bg-emerald-100 text-emerald-700'
               }`}>
-                {keyInput.length > 15 ? 'Gemini 1.5 Flash Multimodal' : 'Hybrid Agricultural Engine'}
+                {keyInput.length > 15 ? 'Gemini 3.5 Flash Multimodal' : 'Colab + Hybrid Engine'}
               </span>
             </div>
             <p className="text-xs text-slate-500">

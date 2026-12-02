@@ -18,8 +18,12 @@ import SettingsModal from './components/SettingsModal';
 
 export default function App() {
   const [currentLang, setCurrentLang] = useState('en');
-  const [userApiKey, setUserApiKey] = useState(() => localStorage.getItem('agrivision_gemini_api_key') || '');
-  const [currentDiagnosis, setCurrentDiagnosis] = useState(CROP_DISEASES[0]); // Start with rich initial diagnosis (Tomato Late Blight)
+  const [userApiKey, setUserApiKey] = useState(
+    () => localStorage.getItem('agrivision_gemini_api_key') || import.meta.env.VITE_GEMINI_API_KEY || ''
+  );
+  const [currentDiagnosis, setCurrentDiagnosis] = useState(
+    () => CROP_DISEASES.find(d => d.id === 'tomato-late-blight') || CROP_DISEASES[0]
+  ); // Start with rich initial diagnosis (Tomato Late Blight)
   const [selectedPresetId, setSelectedPresetId] = useState('tomato-late-blight');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [activeSection, setActiveSection] = useState('scanner');
@@ -27,16 +31,7 @@ export default function App() {
   const [history, setHistory] = useState(() => {
     try {
       const saved = localStorage.getItem('agrivision_scan_history');
-      return saved ? JSON.parse(saved) : [
-        {
-          ...CROP_DISEASES[0],
-          timestamp: Date.now() - 3600000 * 2
-        },
-        {
-          ...CROP_DISEASES[1],
-          timestamp: Date.now() - 3600000 * 24
-        }
-      ];
+      return saved ? JSON.parse(saved) : [];
     } catch {
       return [];
     }
@@ -63,8 +58,14 @@ export default function App() {
 
   // Handle Save API key
   const handleSaveApiKey = (newKey) => {
-    setUserApiKey(newKey);
-    localStorage.setItem('agrivision_gemini_api_key', newKey);
+    const trimmed = (newKey || '').trim();
+    if (trimmed) {
+      setUserApiKey(trimmed);
+      localStorage.setItem('agrivision_gemini_api_key', trimmed);
+    } else {
+      localStorage.removeItem('agrivision_gemini_api_key');
+      setUserApiKey(import.meta.env.VITE_GEMINI_API_KEY || '');
+    }
   };
 
   // Perform Analysis
@@ -133,7 +134,7 @@ export default function App() {
   };
 
   const handleSwitchCrop = (newCropName) => {
-    const cropKey = newCropName.toLowerCase().split(' ')[0].replace(/[^a-z]/g, '');
+    const cropKey = newCropName.toLowerCase().split(/[\s,(]/)[0].replace(/[^a-z]/g, '');
     const matchingProfiles = CROP_DISEASES.filter(d => d.crop.toLowerCase().includes(cropKey));
     let newProfile = null;
 

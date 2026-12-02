@@ -4,7 +4,7 @@ import cors from 'cors';
 import { initDatabase, getDbEngine } from './db/index.js';
 import apiRouter from './routes/api.js';
 
-const PORT = Number(process.env.PORT) || 5000;
+const PORT = Number(process.env.PORT) || 5001;
 const app = express();
 
 app.use(cors());

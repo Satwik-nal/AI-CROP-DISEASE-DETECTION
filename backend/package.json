@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "seed": "node src/db/seed.js"
+    "seed": "node src/db/seed.js",
+    "mongo:start": "./.mongodb/bin/mongod --dbpath ./data/mongodb --bind_ip 127.0.0.1 --port 27017"
   },
   "dependencies": {
     "cors": "^2.8.5",

@@ -1,5 +1,7 @@
 node_modules
 .env
+.mongodb
+data/mongodb
 data/*.db
 data/*.db-*
 .DS_Store

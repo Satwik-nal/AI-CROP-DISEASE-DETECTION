@@ -33,19 +33,32 @@ export default function AgronomistChat({
   const [isLoading, setIsLoading] = useState(false);
   const [isListening, setIsListening] = useState(false);
 
-  const messagesEndRef = useRef(null);
+  const messagesContainerRef = useRef(null);
+  const prevDiagnosisIdRef = useRef(currentDiagnosis?.id);
+  const hasMountedRef = useRef(false);
 
   const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const container = messagesContainerRef.current;
+    if (container) {
+      container.scrollTo({
+        top: container.scrollHeight,
+        behavior: 'smooth'
+      });
+    }
   };
 
   useEffect(() => {
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
+    }
     scrollToBottom();
   }, [messages, isLoading]);
 
-  // Update greeting if new diagnosis happens
+  // Update greeting only when a new diagnosis arrives after mount
   useEffect(() => {
-    if (currentDiagnosis) {
+    if (currentDiagnosis && currentDiagnosis.id !== prevDiagnosisIdRef.current) {
+      prevDiagnosisIdRef.current = currentDiagnosis.id;
       setMessages((prev) => [
         ...prev,
         {
@@ -55,7 +68,7 @@ export default function AgronomistChat({
         }
       ]);
     }
-  }, [currentDiagnosis?.id]);
+  }, [currentDiagnosis]);
 
   const handleSendMessage = async (customText = null) => {
     const textToSend = customText || inputText;
@@ -174,7 +187,7 @@ export default function AgronomistChat({
         </div>
 
         {/* Message Thread Area */}
-        <div className="flex-1 p-4 sm:p-6 overflow-y-auto space-y-4 bg-slate-50/50">
+        <div ref={messagesContainerRef} className="flex-1 p-4 sm:p-6 overflow-y-auto space-y-4 bg-slate-50/50">
           {messages.map((msg, index) => (
             <div
               key={index}
@@ -219,8 +232,6 @@ export default function AgronomistChat({
               </div>
             </div>
           )}
-
-          <div ref={messagesEndRef} />
         </div>
 
         {/* Suggested Quick Prompts */}

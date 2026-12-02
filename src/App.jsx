@@ -44,6 +44,14 @@ export default function App() {
 
   const t = TRANSLATIONS[currentLang] || TRANSLATIONS.en;
 
+  // Ensure initial page load starts at the top/first screen
+  useEffect(() => {
+    if ('scrollRestoration' in window.history) {
+      window.history.scrollRestoration = 'manual';
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, []);
+
   // Save history to localStorage
   useEffect(() => {
     try {

@@ -1,6 +1,6 @@
 // PlantVillage 38-Class Pathology Knowledge Base (Colab MobileNetV2 Model)
 // Exact class order matching plant_model.keras (38 output neurons)
-
+// 38 classes
 export const COLAB_CLASS_NAMES = [
   "Apple___Apple_scab",
   "Apple___Black_rot",

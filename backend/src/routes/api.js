@@ -94,7 +94,49 @@ router.post('/diagnose', async (req, res, next) => {
   }
 });
 
-// Dr. Kisan AI Chatbot endpoint
+// Dr. Kisan AI Chatbot endpoints (always persists to MongoDB & SQLite)
+router.get('/chat', async (req, res, next) => {
+  try {
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 30));
+    const messages = await getDb().listChats(limit);
+    res.json({ count: messages.length, messages });
+  } catch (err) {
+    next(err);
+  }
+});
+
+function buildOfflineAgronomistReply(userQuery, cropContext) {
+  const queryLower = String(userQuery || '').toLowerCase();
+  const crop = cropContext?.crop || 'your crop';
+  const disease = cropContext?.diseaseName || 'this condition';
+
+  if (queryLower.includes('spray') || queryLower.includes('time') || queryLower.includes('when')) {
+    return `🕒 **Optimal Spray Protocol for ${crop}**:
+- **Timing**: Apply early morning (6:00 AM - 9:00 AM) or late afternoon (4:30 PM - 6:30 PM) when winds are calm (<8 km/h).
+- **Caution**: Avoid spraying during peak sunshine (>30°C) or if rain is forecast within 4 hours.
+- **Coverage**: Thoroughly coat the undersides of leaves.`;
+  }
+  if (queryLower.includes('organic') || queryLower.includes('neem') || queryLower.includes('home')) {
+    return `🌿 **Organic Formulation for ${crop} (${disease})**:
+1. **Cold-Pressed Neem Oil Spray**: Mix 4-5 ml Neem Oil (10,000 ppm) + 2 ml liquid soap in 1 Liter water. Shake well and spray weekly.
+2. **Bio-Agent Drench**: Mix Trichoderma viride or Bacillus subtilis @ 5g per Liter around the root zone.
+3. Prune and destroy heavily infected leaves to stop spore spread.`;
+  }
+  if (queryLower.includes('dosage') || queryLower.includes('tank') || queryLower.includes('quantity')) {
+    const dose = cropContext?.dosages?.chemicalGramsPerLiter || 2.5;
+    const chemical = cropContext?.dosages?.recommendedChemical || 'Mancozeb 75% WP';
+    return `⚖️ **Dosage Calibration for ${crop}**:
+- **Recommended Formulation**: ${chemical}
+- **Concentration**: ${dose} grams per liter of water.
+- **For Standard 15L Knapsack Sprayer**: Add **${(dose * 15).toFixed(1)} grams** into 15 liters of clean water.
+- **Pre-Harvest Interval (PHI)**: Wait at least ${cropContext?.dosages?.safetyIntervalDays || 7} days before harvesting.`;
+  }
+  return `👨‍🌾 **Dr. Kisan's Advice for ${crop} (${disease})**:
+- Isolate severely affected leaves and sanitize pruning shears between plants.
+- Water at the soil line using drip irrigation rather than overhead sprinklers to keep foliage dry.
+- Check nearby agro-shops in the map section below for the exact prescribed formulation.`;
+}
+
 router.post('/chat', async (req, res, next) => {
   try {
     const { userQuery, cropContext, language = 'en' } = req.body || {};
@@ -103,21 +145,33 @@ router.post('/chat', async (req, res, next) => {
     }
 
     const db = getDb();
+    let reply = null;
+    let source = 'agronomist-fallback';
 
     if (isGeminiConfigured()) {
-      const { reply, source } = await chatWithGemini({ userQuery, cropContext, language });
-      await db.logChat({
-        crop: cropContext?.crop,
-        diseaseName: cropContext?.diseaseName,
-        language,
-        userQuery,
-        botReply: reply,
-        source
-      });
-      return res.json({ reply, source });
+      try {
+        const resGemini = await chatWithGemini({ userQuery, cropContext, language });
+        reply = resGemini.reply;
+        source = resGemini.source;
+      } catch (err) {
+        console.warn('Gemini chat failed, using fallback & logging to DBMS:', err.message);
+      }
     }
 
-    return res.status(503).json({ error: 'Gemini API key is not configured on server' });
+    if (!reply) {
+      reply = buildOfflineAgronomistReply(userQuery, cropContext);
+    }
+
+    await db.logChat({
+      crop: cropContext?.crop,
+      diseaseName: cropContext?.diseaseName,
+      language,
+      userQuery,
+      botReply: reply,
+      source
+    });
+
+    return res.json({ reply, source });
   } catch (err) {
     next(err);
   }

@@ -402,4 +402,18 @@ export class SqliteDatabase {
       VALUES (?, ?, ?, ?, ?, ?)
     `).run(crop || null, diseaseName || null, language || 'en', userQuery, botReply, source || 'gemini');
   }
+
+  listChats(limit = 30) {
+    const rows = this.db.prepare('SELECT * FROM chat_messages ORDER BY id DESC LIMIT ?').all(limit);
+    return rows.map(r => ({
+      id: r.id,
+      crop: r.crop,
+      diseaseName: r.disease_name,
+      language: r.language,
+      userQuery: r.user_query,
+      botReply: r.bot_reply,
+      source: r.source,
+      createdAt: r.created_at
+    }));
+  }
 }

@@ -92,13 +92,107 @@ class MongoDatabaseAdapter {
   }
 
   async logChat(entry) {
-    await ChatMessageModel.create(entry);
+    return ChatMessageModel.create(entry);
+  }
+
+  async listChats(limit = 30) {
+    return ChatMessageModel.find().sort({ createdAt: -1 }).limit(limit).lean();
+  }
+}
+
+class DualDatabaseAdapter {
+  constructor(mongo, sqlite) {
+    this.mongo = mongo;
+    this.sqlite = sqlite;
+  }
+
+  async seed(crops, agencies) {
+    await this.mongo.seed(crops, agencies);
+    this.sqlite.seed(crops, agencies);
+  }
+
+  async getStats() {
+    return this.mongo.getStats();
+  }
+
+  async listCrops(filters) {
+    return this.mongo.listCrops(filters);
+  }
+
+  async getCropById(id) {
+    return this.mongo.getCropById(id);
+  }
+
+  async listAgencies() {
+    return this.mongo.listAgencies();
+  }
+
+  async listHistory(limit = 20) {
+    return this.mongo.listHistory(limit);
+  }
+
+  async addHistory(record) {
+    const saved = await this.mongo.addHistory(record);
+    try {
+      this.sqlite.addHistory({ ...record, timestamp: saved.timestamp });
+    } catch (err) {
+      console.warn('SQLite mirror addHistory warning:', err.message);
+    }
+    return saved;
+  }
+
+  async deleteHistoryItem(dbId) {
+    await this.mongo.deleteHistoryItem(dbId);
+    try {
+      this.sqlite.deleteHistoryItem(dbId);
+    } catch {
+      // ignore if Mongo ObjectId doesn't match SQLite integer id
+    }
+  }
+
+  async clearHistory() {
+    await this.mongo.clearHistory();
+    this.sqlite.clearHistory();
+  }
+
+  async createPrescription(data) {
+    const code = data.prescriptionCode || `RX-${Date.now().toString(36).toUpperCase()}`;
+    const payload = { ...data, prescriptionCode: code };
+    const saved = await this.mongo.createPrescription(payload);
+    try {
+      this.sqlite.createPrescription(payload);
+    } catch (err) {
+      console.warn('SQLite mirror createPrescription warning:', err.message);
+    }
+    return saved;
+  }
+
+  async listPrescriptions(limit = 20) {
+    return this.mongo.listPrescriptions(limit);
+  }
+
+  async logChat(entry) {
+    const saved = await this.mongo.logChat(entry);
+    try {
+      this.sqlite.logChat(entry);
+    } catch (err) {
+      console.warn('SQLite mirror logChat warning:', err.message);
+    }
+    return saved;
+  }
+
+  async listChats(limit = 30) {
+    return this.mongo.listChats(limit);
   }
 }
 
 let dbAdapter = null;
 
 export async function initDatabase() {
+  const sqlitePath = process.env.SQLITE_DB_PATH || './data/agrivision.db';
+  sqliteInstance = new SqliteDatabase(sqlitePath);
+  sqliteInstance.seed(CROP_DISEASES, AGRO_AGENCIES);
+
   const mongoUri = (process.env.MONGO_URI || '').trim();
   if (mongoUri) {
     try {
@@ -109,17 +203,14 @@ export async function initDatabase() {
       if (counts.crops < CROP_DISEASES.length || counts.agencies < AGRO_AGENCIES.length) {
         await mongoAdapter.seed(CROP_DISEASES, AGRO_AGENCIES);
       }
-      dbAdapter = mongoAdapter;
-      console.log('Connected to MongoDB DBMS successfully.');
+      dbAdapter = new DualDatabaseAdapter(mongoAdapter, sqliteInstance);
+      console.log('Connected to MongoDB DBMS successfully (mirrored to SQLite).');
       return { engine: activeEngine, db: dbAdapter };
     } catch (err) {
       console.warn('MongoDB unavailable, falling back to local SQLite DBMS:', err.message);
     }
   }
 
-  const sqlitePath = process.env.SQLITE_DB_PATH || './data/agrivision.db';
-  sqliteInstance = new SqliteDatabase(sqlitePath);
-  sqliteInstance.seed(CROP_DISEASES, AGRO_AGENCIES);
   activeEngine = 'sqlite';
   dbAdapter = sqliteInstance;
   console.log(`Connected to SQLite DBMS (${sqliteInstance.dbPath}).`);

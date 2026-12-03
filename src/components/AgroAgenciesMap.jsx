@@ -24,6 +24,7 @@ export default function AgroAgenciesMap({ diagnosis, t }) {
   const [agencies, setAgencies] = useState(AGRO_AGENCIES);
   const [selectedAgency, setSelectedAgency] = useState(AGRO_AGENCIES[0]);
   const [isPrescriptionModalOpen, setIsPrescriptionModalOpen] = useState(false);
+  const [activePrescriptionCode, setActivePrescriptionCode] = useState('');
   const [activeFilter, setActiveFilter] = useState('all'); // 'all' | 'in-stock' | 'govt' | 'open'
   const [searchQuery, setSearchQuery] = useState('');
   const [farmerCoords, setFarmerCoords] = useState({ lat: 30.9010, lng: 75.8573 }); // Default Ludhiana Agri Hub
@@ -194,15 +195,19 @@ export default function AgroAgenciesMap({ diagnosis, t }) {
     }
   };
 
-  const openPrescriptionForAgency = (agency) => {
-    setSelectedAgency(agency);
+  const openPrescriptionForAgency = (agency = selectedAgency) => {
+    const targetAgency = agency || selectedAgency;
+    const code = `RX-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
+    setSelectedAgency(targetAgency);
+    setActivePrescriptionCode(code);
     setIsPrescriptionModalOpen(true);
     if (diagnosis) {
       const dosePerLiter = diagnosis?.dosages?.chemicalGramsPerLiter || 2.0;
       const sprayerVol = diagnosis?.dosages?.sprayerVolumeLiters || 15;
       savePrescriptionToBackend({
-        agencyId: agency?.id,
-        agencyName: agency?.name,
+        prescriptionCode: code,
+        agencyId: targetAgency?.id,
+        agencyName: targetAgency?.name,
         crop: diagnosis.crop,
         diseaseName: diagnosis.diseaseName,
         recommendedChemical: recommendedMedicine,
@@ -237,7 +242,7 @@ export default function AgroAgenciesMap({ diagnosis, t }) {
         {/* Prescription Slip CTA Button */}
         <div className="flex items-center space-x-2">
           <button
-            onClick={() => setIsPrescriptionModalOpen(true)}
+            onClick={() => openPrescriptionForAgency(selectedAgency)}
             className="w-full sm:w-auto px-5 py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-700 hover:to-green-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-emerald-600/25 flex items-center justify-center space-x-2 transition-all transform hover:-translate-y-0.5"
           >
             <FileText className="w-4 h-4" />
@@ -491,6 +496,7 @@ export default function AgroAgenciesMap({ diagnosis, t }) {
         onClose={() => setIsPrescriptionModalOpen(false)}
         diagnosis={diagnosis}
         selectedAgency={selectedAgency}
+        prescriptionCode={activePrescriptionCode}
       />
 
     </div>

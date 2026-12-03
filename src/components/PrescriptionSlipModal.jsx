@@ -17,7 +17,8 @@ export default function PrescriptionSlipModal({
   isOpen, 
   onClose, 
   diagnosis, 
-  selectedAgency 
+  selectedAgency,
+  prescriptionCode
 }) {
   if (!isOpen || !diagnosis) return null;
 
@@ -27,7 +28,7 @@ export default function PrescriptionSlipModal({
     year: 'numeric'
   });
 
-  const slipId = `RX-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
+  const slipId = prescriptionCode || `RX-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
 
   const handleShareWhatsApp = () => {
     const text = `🌱 *AgriVision AI Crop Prescription Slip* (${slipId})\n\n` +
